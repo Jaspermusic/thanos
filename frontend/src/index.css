@@ -1,0 +1,398 @@
+@import "tailwindcss";
+
+@theme {
+  /* JetBrains IDE-inspired matte palette - flat, mostly-grey neutrals (in the
+   * spirit of Darcula/New UI Dark) instead of the earlier cyan "HUD" look.
+   * Chrome (panels, borders, buttons, nav) stays deliberately monochrome so
+   * it never competes for attention; the muted slate-blue accent below is
+   * used sparingly (focus rings, active nav, primary buttons, links) the
+   * same way JetBrains IDEs use a single quiet accent against grey chrome.
+   * Environment tag colors (ENV_COLORS/ENV_HEX in types/index.ts) and freeze
+   * colors below are intentionally NOT desaturated - those stay vivid so the
+   * Calendar and tag badges remain scannable at a glance. */
+  --color-thanos-bg: #1c1c20;
+  --color-thanos-panel: #222326;
+  --color-thanos-panel-light: #2a2b2f;
+  --color-thanos-border: #37383c;
+  --color-thanos-arc: #6b8caf;
+  --color-thanos-arc-dim: #435264;
+  --color-thanos-gold: #c9973f;
+  --color-thanos-red: #c1565f;
+  --color-thanos-green: #4f9e7a;
+  --color-thanos-text: #d3d4d8;
+  --color-thanos-text-dim: #8c8d92;
+  --color-thanos-freeze-prod: #b25560;
+  --color-thanos-freeze-cert: #8f6bb0;
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background: var(--color-thanos-bg);
+  color: var(--color-thanos-text);
+  font-family: var(--font-display);
+  /* Master font-size knob - every Tailwind text-* utility is rem-based, so
+   * this single variable (set from public/ui-config.json at runtime, see
+   * src/config/uiConfig.ts) proportionally scales virtually the entire
+   * app's type without touching every component. */
+  font-size: var(--cfg-font-root, 16px);
+}
+
+/* Compact density (Settings > Appearance): scales the root font-size down a
+ * notch. Since every Tailwind spacing/text utility used across the app is
+ * rem-based, this one rule proportionally tightens padding, gaps, and text
+ * everywhere without touching individual components - same trick as the
+ * --cfg-font-root knob above, just gated behind a data-attribute instead of
+ * ui-config.json. Comfortable (default) applies no override. */
+html[data-density="compact"] {
+  font-size: calc(var(--cfg-font-root, 16px) * 0.875);
+}
+
+.thanos-nav-item {
+  font-size: var(--cfg-font-nav, 0.875rem);
+}
+
+/* Generic page-heading override so the config file's `pageHeading` knob
+ * covers every page's <h1> without needing per-page class changes - relies
+ * on every page rendering its title inside AppLayout's <main>. */
+main h1 {
+  font-size: var(--cfg-font-heading, 1.5rem);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Apple-style motion primitives: a single quiet easing curve reused across
+ * the app (buttons, panels, list rows) instead of ad-hoc durations, plus a
+ * couple of small enter animations for panels/menus that pop into view. */
+:root {
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes thanos-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes thanos-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes thanos-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.thanos-anim-fade-in {
+  animation: thanos-fade-in 0.32s var(--ease-smooth) both;
+}
+.thanos-anim-slide-in-right {
+  animation: thanos-slide-in-right 0.32s var(--ease-smooth) both;
+}
+.thanos-anim-pop-in {
+  animation: thanos-pop-in 0.22s var(--ease-smooth) both;
+}
+
+/* Every interactive element in the app transitions with the same gentle
+ * curve, and gives a small tactile press-down on click - this is what was
+ * missing to make the UI feel "smooth" rather than instantaneous/jumpy. */
+button,
+a,
+input,
+textarea,
+select,
+[role="button"] {
+  transition-timing-function: var(--ease-smooth);
+}
+button:active:not(:disabled),
+[role="button"]:active {
+  transform: scale(0.97);
+}
+
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-thanos-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-thanos-border);
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-thanos-arc-dim);
+}
+
+.arc-glow {
+  box-shadow: 0 0 8px 1px rgba(107, 140, 175, 0.18);
+}
+
+.thanos-card {
+  background: var(--color-thanos-panel);
+  border: 1px solid var(--color-thanos-border);
+  border-radius: 0.75rem;
+}
+
+.env-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.thanos-input {
+  width: 100%;
+  border-radius: 0.375rem;
+  border: 1px solid var(--color-thanos-border);
+  background: var(--color-thanos-panel-light);
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+  color: white;
+  outline: none;
+}
+.thanos-input:focus {
+  border-color: var(--color-thanos-arc);
+}
+
+/* FullCalendar theme overrides to match the Thanos dark HUD look */
+.fc {
+  --fc-border-color: var(--color-thanos-border);
+  --fc-page-bg-color: transparent;
+  --fc-neutral-bg-color: #131417;
+  --fc-list-event-hover-bg-color: #1a1c20;
+  --fc-today-bg-color: rgba(107, 140, 175, 0.16);
+  color: var(--color-thanos-text);
+}
+.fc .fc-toolbar {
+  margin-bottom: 0.6em;
+  gap: 0.5rem;
+}
+.fc .fc-toolbar-chunk {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.fc .fc-toolbar-title {
+  color: var(--color-thanos-text);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+.fc .fc-button {
+  background: var(--color-thanos-panel-light);
+  border: 1px solid var(--color-thanos-border);
+  color: var(--color-thanos-text);
+  text-transform: capitalize;
+  box-shadow: none !important;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.8rem;
+}
+.fc .fc-button-group {
+  gap: 0;
+}
+.fc .fc-button:hover {
+  background: var(--color-thanos-border);
+}
+.fc .fc-button-primary:not(:disabled).fc-button-active,
+.fc .fc-button-primary:not(:disabled):active {
+  background: var(--color-thanos-arc-dim);
+  border-color: var(--color-thanos-arc);
+  color: #f1f3f6;
+}
+.fc-daygrid-day-number,
+.fc-col-header-cell-cushion {
+  color: var(--color-thanos-text-dim);
+  text-decoration: none !important;
+}
+.fc-event {
+  border: none !important;
+  cursor: pointer;
+  font-size: var(--cfg-font-calendar-event, 0.86rem);
+}
+.fc-daygrid-event-dot {
+  display: none;
+}
+/* Calendar had felt vertically cramped in month view - give every day row
+ * more breathing room and let event titles read comfortably at a glance. */
+.fc .fc-daygrid-day-frame {
+  min-height: 108px;
+}
+.fc .fc-scrollgrid-sync-table {
+  min-height: 100%;
+}
+
+/* Release-task events colored by environment - matte tones, kept saturated
+ * enough to stay scannable at a glance without opening each entry, but not
+ * neon. Text is a soft off-white throughout since matte backgrounds are
+ * mid-tone dark rather than bright. */
+.task-event.env-dev {
+  background-color: #4f9e7a !important;
+  color: #f2f7f4 !important;
+}
+.task-event.env-qa {
+  background-color: #4d8bab !important;
+  color: #f0f6fa !important;
+}
+.task-event.env-staging {
+  background-color: #c9973f !important;
+  color: #2a1d08 !important;
+}
+.task-event.env-uat {
+  background-color: #8b7bc4 !important;
+  color: #f5f3fb !important;
+}
+.task-event.env-cert {
+  background-color: #8f6bb0 !important;
+  color: #f6f2fa !important;
+}
+.task-event.env-prod {
+  background-color: #b25560 !important;
+  color: #fbf1f2 !important;
+}
+.task-event.env-extra {
+  background-color: #bd7a45 !important;
+  color: #2a1a0a !important;
+}
+
+.freeze-day-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.15rem 0.55rem;
+  min-height: 1.35rem;
+  border-radius: 999px;
+  font-size: var(--cfg-font-freeze-badge, 0.68rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.freeze-day-btn.freeze-day-prod {
+  background: color-mix(in srgb, var(--color-thanos-freeze-prod) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-thanos-freeze-prod) 55%, transparent);
+  color: #ffd6dd;
+}
+.freeze-day-btn.freeze-day-cert {
+  background: color-mix(in srgb, var(--color-thanos-freeze-cert) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-thanos-freeze-cert) 55%, transparent);
+  color: #ecd8ff;
+}
+.freeze-day-btn:hover {
+  filter: brightness(1.2);
+}
+.freeze-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared button primitives - every page should build on these instead
+ * of inventing one-off button styling, so clicks/hovers/focus states feel
+ * consistent across the whole app (Calendar, To-Do, Links, Scripts, ...).
+ * Deliberately understated/matte: no glow, no color transitions on
+ * backgrounds that fight the accent, just a clear pressed/hover state. */
+.thanos-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-thanos-border);
+  background: var(--color-thanos-panel-light);
+  color: var(--color-thanos-text);
+  padding: 0.45rem 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+  user-select: none;
+}
+.thanos-btn:hover:not(:disabled) {
+  background: var(--color-thanos-border);
+}
+.thanos-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--color-thanos-border) 70%, black);
+}
+.thanos-btn:focus-visible {
+  outline: 2px solid var(--color-thanos-arc);
+  outline-offset: 1px;
+}
+.thanos-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.thanos-btn-sm {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.75rem;
+  border-radius: 0.4rem;
+}
+.thanos-btn-primary {
+  border-color: var(--color-thanos-arc-dim);
+  background: var(--color-thanos-arc-dim);
+  color: #f1f3f6;
+}
+.thanos-btn-primary:hover:not(:disabled) {
+  background: var(--color-thanos-arc);
+  border-color: var(--color-thanos-arc);
+  color: #16191d;
+}
+.thanos-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.thanos-btn-ghost:hover:not(:disabled) {
+  background: var(--color-thanos-panel-light);
+  border-color: var(--color-thanos-border);
+}
+.thanos-btn-danger {
+  border-color: color-mix(in srgb, var(--color-thanos-red) 55%, transparent);
+  color: #ffd9dc;
+}
+.thanos-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-thanos-red) 22%, transparent);
+}
+.thanos-btn-icon {
+  padding: 0.4rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.45rem;
+}
+

@@ -1,0 +1,61 @@
+[project]
+name = "thanos-backend"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "apscheduler>=3.11.3",
+    "bcrypt>=5.0.0",
+    "cryptography>=43.0.0",
+    "fastapi>=0.139.2",
+    "httpx>=0.28.1",
+    "prometheus-client>=0.25.0",
+    "pydantic-settings>=2.14.2",
+    "python-jose[cryptography]>=3.5.0",
+    "python-multipart>=0.0.32",
+    "pyyaml>=6.0.3",
+    "sqlalchemy>=2.0",
+    "structlog>=26.1.0",
+    "uvicorn[standard]>=0.51.0",
+    "websockets>=16.1.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "ruff>=0.15.22",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[tool.ruff]
+# The codebase was written to a ~120 column budget (ruff's 88-column default
+# would rewrap a large amount of otherwise-fine code). Pinned here so
+# `ruff check` and `ruff format` agree with each other and with what is
+# already committed, on every machine and every future ruff release.
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes - undefined names, unused imports/variables
+    "I",   # import sorting
+    "B",   # flake8-bugbear - real bug patterns (mutable defaults, etc.)
+    "ASYNC",  # blocking calls in async functions
+    "S102", "S103", "S108", "S306", "S307", "S506", "S602", "S604", "S605", "S609",  # dangerous-call subset of bandit
+]
+ignore = [
+    "E501",  # line length is enforced by the formatter, not the linter
+    "B008",  # FastAPI's Depends()/Query() defaults are the framework's idiom
+    # The ASYNC2xx family assumes a trio/anyio codebase. What actually
+    # matters here - never doing heavy work on the event loop - is handled
+    # explicitly: the expensive operations (hashing, gzip, tar, SQLite
+    # integrity checks, log sweeps) all run via asyncio.to_thread. Flagging
+    # every `Path.is_file()` on top of that is pure noise.
+    "ASYNC240",
+    "ASYNC109",  # `timeout` params here are passed to subprocesses, not awaited
+]

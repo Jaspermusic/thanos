@@ -1,0 +1,7 @@
+
+thanos_data/
+thanos_data_local/
+thanos_data_backups/
+backend/data/logs/*
+backups/*
+.thanos-tools/
