@@ -239,8 +239,17 @@ export function useUpdateRecurring() {
 export function useAddRule() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ key, effective_from, interval_weeks }: { key: string; effective_from: string; interval_weeks: number }) =>
-      (await api.post<RecurringTask>(`/recurring/${key}/rules`, { effective_from, interval_weeks })).data,
+    mutationFn: async ({
+      key,
+      effective_from,
+      interval_weeks,
+      start_number,
+    }: {
+      key: string;
+      effective_from: string;
+      interval_weeks: number;
+      start_number?: number | null;
+    }) => (await api.post<RecurringTask>(`/recurring/${key}/rules`, { effective_from, interval_weeks, start_number })).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["recurring"] });
       qc.invalidateQueries({ queryKey: ["calendar"] });
@@ -898,55 +907,4 @@ export function useRestoreLatestFromCloud() {
       (await api.post<CloudRestoreResult>("/admin/cloud/restore-latest", { confirm_object: confirm }, { timeout: SLOW_REQUEST_TIMEOUT_MS })).data,
     onSuccess: () => qc.invalidateQueries(),
   });
-}
-
-// ---- Runner: run history (job-number-based) ----
-
-import type { RunSummary, RunDetail } from "../types/git";
-
-export function useScriptRuns(scriptId: number | null) {
-  const limit = useUiConfig().runner_history_limit;
-  return useQuery({
-    queryKey: ["git-script-runs", scriptId, limit],
-    queryFn: async () =>
-      (await api.get<RunSummary[]>(`/git/scripts/${scriptId}/runs`, { params: { limit } })).data,
-    enabled: scriptId !== null,
-  });
-}
-
-export function useRunDetail(jobNumber: number | null) {
-  return useQuery({
-    queryKey: ["git-run-detail", jobNumber],
-    queryFn: async () => (await api.get<RunDetail>(`/git/runs/${jobNumber}`)).data,
-    enabled: jobNumber !== null,
-  });
-}
-
-export function useCancelRun() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (jobNumber: number) =>
-      (await api.post<{ cancelled: boolean; detail: string }>(`/git/runs/${jobNumber}/cancel`)).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["git-script-runs"] });
-    },
-  });
-}
-
-export function useRerun() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (jobNumber: number) =>
-      (await api.post<{ run_id: string; job_number: number; warning?: string | null }>(`/git/runs/${jobNumber}/rerun`)).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["git-script-runs"] });
-    },
-  });
-}
-
-export async function downloadRunArtifact(jobNumber: number, artifactName: string) {
-  await downloadJson(
-    `/git/runs/${jobNumber}/artifacts/${encodeURIComponent(artifactName)}`,
-    artifactName,
-  );
 }

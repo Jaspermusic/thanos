@@ -64,7 +64,7 @@ export default function Dashboard() {
   // belong to" is the same set for everybody and would leave this page
   // identical for all users. Editor access is the meaningful signal - it
   // marks the applications a person actually works on - and it is the same
-  // rule Notes and Runner already use.
+  // rule Notes already uses.
   //
   // Admins keep the full view on purpose: theirs is the one account that
   // needs to see across every application.

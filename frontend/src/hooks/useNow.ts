@@ -3,9 +3,8 @@ import { useEffect, useState } from "react";
 /**
  * One shared interval per tick period, however many components subscribe.
  *
- * These hooks are used from list rows (every team, every user, every
- * runner entry), so a naive `setInterval` per component would put dozens
- * of timers on the page all firing for the same reason. Subscribers are
+ * These hooks are used from list rows (every team, every user), so a
+ * naive `setInterval` per component would put dozens of timers on the page all firing for the same reason. Subscribers are
  * pooled by period and the timer is torn down when the last one leaves,
  * so nothing keeps ticking behind an unmounted page.
  */

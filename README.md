@@ -5,7 +5,7 @@ Release day used to mean tabs, spreadsheets, side quests, and at least one
 
 Thanos is the team's release-ops console: a single FastAPI + React app for
 calendar-driven release work, recurring release trains, freeze windows,
-Runner-powered automation, notes, to-dos, backups, and auditability.
+notes, to-dos, backups, and auditability.
 It is production-usable, Docker-free, and designed for SREs who need one
 place to see the mission, run the playbook, and keep moving. 🫰
 
@@ -14,7 +14,7 @@ place to see the mission, run the playbook, and keep moving. 🫰
 ## 🧭 What lives inside the gauntlet
 
 - **One process, one port, one origin.** FastAPI serves the built React UI
-  (`/`, `/assets/*`) and the API/WebSocket surface (`/api/*`, `/ws`) from the
+  (`/`, `/assets/*`) and the API surface (`/api/*`) from the
   same place. No nginx requirement, no reverse proxy requirement.
 - **Backend.** FastAPI (async), SQLAlchemy 2 async ORM, SQLite by default
   (swap `THANOS_DATABASE_URL` to Postgres if needed), JWT auth, 3-tier RBAC
@@ -24,8 +24,6 @@ place to see the mission, run the playbook, and keep moving. 🫰
   Tailwind v4, JetBrains Mono, and FullCalendar as the main release view.
 - **Freeze sync.** A daily ServiceNow sync pulls PROD/CERT blackout windows,
   overlays them on the calendar, and powers the dedicated **Freezes** page.
-- **Runner.** Repo-backed scripts run with live log streaming, saved history,
-  schedules, secrets, artifacts, and guard rails.
 - **No Docker required.** `run.sh` syncs backend deps with `uv`, builds the
   frontend with `npm`, and launches one `uvicorn` process.
 
@@ -90,9 +88,9 @@ They are separate instances.
 | Data dir | `./thanos_data/` | `./thanos_data_local/` |
 | Accounts | Many users, roles, team access | One admin account from `.env` |
 | Users / Teams / Audit pages | Enabled | Removed |
-| Team sharing (notes, Runner repos/scripts/secrets) | Enabled | Removed |
+| Team sharing (notes) | Enabled | Removed |
 | App selection on tasks | Required | Hidden default workspace |
-| Calendar / Freezes / Release Trains / Runner / To-Do / Notes / Settings / Dashboard | Enabled | Enabled |
+| Calendar / Freezes / Release Trains / To-Do / Notes / Settings / Dashboard | Enabled | Enabled |
 | Off-site bucket backup | Seeded from `.env` and can run on schedule | Off until you point it at your own bucket |
 
 Important guard rails:
@@ -159,7 +157,7 @@ npm run dev
 ```
 
 - Dev UI: `http://localhost:5173`
-- Proxies `/api` and the log-stream WebSocket to backend `:8000`
+- Proxies `/api` to backend `:8000`
 
 Build:
 
@@ -195,8 +193,7 @@ The calendar is the flagship view and the main task manager.
 - click an empty day to create a one-off task
 - drag tasks to reschedule (`PATCH /api/tasks/{id}`)
 - reorder same-day tasks from the task detail panel
-- click a task or recurring occurrence to edit it and, if attached, run its
-  Runner automation with live logs
+- click a task or recurring occurrence to edit it
 - environment tags and colors are managed on **Config** at `/calendar/config`
 
 There is no separate "Tasks" page. The calendar is the release board.
@@ -226,120 +223,6 @@ What you get:
 - a dedicated `/freezes` page with search + environment filtering
 - operator+ **Sync now** button
 - `GET /api/freezes/status` for last-run visibility
-
-### Runner — the real automation gauntlet
-
-Runner is the current script system. The old built-in **Script Registry** was
-fully decommissioned in favor of Runner.
-
-- UI route: `/runner`
-- Old routes `/scripts` and `/repo-scripts` redirect to `/runner`
-- The old `/api/scripts/...` REST surface is gone except for the shared live
-  log WebSocket path kept for compatibility
-
-#### What Runner does
-
-A user registers a GitHub repo they already own, adds script entries inside
-that repo, and runs them from Thanos.
-
-- attach a Runner script to a calendar task or recurring train
-- trigger it from the task detail panel or the Runner page
-- `POST /api/git/scripts/{id}/run` returns a `run_id` immediately
-- live logs stream over `/api/scripts/ws/runs/{run_id}?token=<jwt>`
-- every run is persisted as an `ExecutionLog` row with output, exit code,
-  timing, actor, and optional stage timeline
-
-#### Ownership, tokens, and secrets
-
-- Repos/scripts are **personal by default** and can be shared with one team
-- Sharing follows the same editor-based model as Notes
-- Each user stores their own GitHub PAT in Settings
-- PATs are encrypted at rest (Fernet, key derived from `THANOS_SECRET_KEY`
-  via HKDF)
-- PATs are write-only: the API exposes only "configured" and the last four
-  characters, never the token itself
-- A run always uses the **triggering user's** PAT and secrets, never the
-  script author's
-- Public repos work without a token
-
-Secrets follow the GitHub Actions model:
-
-- scripts name secrets; they do not contain them
-- secrets are environment variables for both setup and entry-point execution
-- values are never returned by the API, even to admins
-- short values (<4 chars) are refused because they cannot be safely redacted
-- reserved names like `PATH`, `HOME`, `PYTHONPATH`, `LD_PRELOAD`,
-  `VIRTUAL_ENV`, and `THANOS_*` are blocked
-- this is the one place where **admin is not omnipotent**: admins cannot read,
-  edit, delete, or share another user's secret
-
-#### Toolchains, setup, stages, and artifacts
-
-Runner deliberately does **not** manage toolchains for you.
-
-- each script may define its own setup snippet (`pip install -r ...`,
-  `npm ci`, `go mod download`, etc.)
-- `venv_mode` can create a disposable Python virtualenv inside the sandbox via
-  `uv venv` or `python3 -m venv`
-- `go_mode` redirects `GOPATH`, `GOMODCACHE`, `GOCACHE`, and `GOBIN` into the
-  sandbox
-- every entry point is run by **`bash`**
-- the file is passed to `bash` as a file, not piped in, so `$0`,
-  `${BASH_SOURCE[0]}`, and `cd "$(dirname "$0")"` behave normally
-
-Stage markers:
-
-- add `# [STAGE] Build` on its own line
-- Thanos rewrites markers in the disposable checkout so the script still runs
-  as one bash process
-- `Setup` is always prepended as the first stage
-- if marker rewriting would break heredocs or fail `bash -n`, Thanos skips the
-  rewrite and runs the original script untouched
-
-Artifacts:
-
-- anything written to `$THANOS_ARTIFACTS_DIR` is copied out before sandbox
-  cleanup and can be downloaded later
-- artifact count and total size are capped by
-  `THANOS_REPO_RUN_ARTIFACT_MAX_FILES` and
-  `THANOS_REPO_RUN_ARTIFACT_MAX_TOTAL_MB`
-- downloads are always served as `application/octet-stream`
-- orphaned artifact directories are reaped daily after old run logs are purged
-
-#### Guard rails
-
-Every Runner run happens in a throwaway sandbox.
-
-- env is built from an **allowlist**, not copied then filtered
-- writable locations like `HOME`, `TMPDIR`, `XDG_CACHE_HOME`, and tool caches
-  are redirected into the sandbox
-- POSIX rlimits cap CPU, memory, process count, and file size
-- timeouts apply to the run and separately to `git clone`
-- only `https://` clone URLs are allowed
-- SSH clone URLs and embedded credentials are rejected
-- refs starting with `-` are rejected
-- entry paths are checked at save time and again at run time with symlinks
-  resolved
-- tokens are never written to logs; output is scrubbed before streaming,
-  storing, and replaying
-- concurrent runs are limited by `THANOS_SCRIPT_MAX_CONCURRENT_RUNS`
-- per-run output is capped by `THANOS_SCRIPT_MAX_OUTPUT_LINES` and
-  `THANOS_SCRIPT_MAX_OUTPUT_CHARS`
-
-#### History, cancellation, schedules, and admin view
-
-- Every run gets a stable job number (`#412` style) at start time
-- A row with `finished_at IS NULL` means the run is still executing
-- Cancel kills the whole process group
-- Re-run reuses the old arguments, but **re-pulls the repo** and runs as *you*
-- Startup reconciles interrupted runs so they do not stay "running" forever
-- Cron schedules execute as the user who created the schedule, using that
-  user's PAT and secrets
-- Runner logs are pruned after `THANOS_REPO_RUN_LOG_RETENTION_DAYS`
-  (default **7**)
-- Admin overview lives at `GET /api/admin/runner/overview` and exposes run
-  counts, success/failure split, per-user log bytes, busiest scripts, and
-  sandbox storage size, plus cleanup actions
 
 ### Notes — plain text, auto-save, personal or team
 
@@ -372,7 +255,7 @@ The `/todo` page is personal work tracking, separate from release scheduling.
 - new accounts are `viewer` by default and get read access everywhere
 - edit access is granted per application/team
 - holding editor rights on at least one application unlocks the shared
-  operator-style actions (Runner, freeze sync, environment tags, audit log)
+  operator-style actions (freeze sync, environment tags, audit log)
 - `admin` is the seeded operator account and is **not** assignable through the
   public user create/update API
 - repeated failed logins lock a username for 60s after 5 attempts
@@ -400,7 +283,7 @@ The Settings editor is generated from the backend schema
 so it always lists every available knob with its type, bounds and help text —
 plus a raw-JSON escape hatch and a "reset to defaults" button.
 
-**Sections** (Freezes, Runner, Notes, To-Do, Release Trains) can each be
+**Sections** (Freezes, Notes, To-Do, Release Trains) can each be
 switched on or off there. Turning one off hides its nav entry, closes its API,
 and unregisters any background job it owns — for example, switching **Freezes**
 off also stops the nightly ServiceNow pull. Nothing is deleted; switching it
@@ -427,22 +310,16 @@ flag exported by `run.sh` always wins over any `THANOS_MODE` sitting in `.env`.
 | `THANOS_CORS_ORIGINS` | localhost dev origins | `run.sh` narrows this to the app origin it starts |
 | `THANOS_MODE` | `server` | `server` or `local`; `run.sh` flag overrides `.env` |
 | `THANOS_LOCAL_PORT` | `8081` | Local-only port; intentionally separate from `THANOS_PORT` |
-| `THANOS_SCRIPT_TIMEOUT_SECONDS` | `600` | Hard timeout for a script run |
 
-### Logging, retention, and run-pressure limits
+### Logging and retention
 
 | Variable | Default | Why it matters |
 |---|---|---|
-| `THANOS_SCRIPT_MAX_CONCURRENT_RUNS` | `5` | Max simultaneously executing runs |
-| `THANOS_SCRIPT_MAX_OUTPUT_LINES` | `20000` | Per-run output line cap |
-| `THANOS_SCRIPT_MAX_OUTPUT_CHARS` | `2000000` | Per-run output character cap |
 | `THANOS_LOG_FILE` | `thanos.log` | Structured request/application log filename under `THANOS_LOGS_DIR` |
 | `THANOS_LOG_MAX_BYTES` | `20971520` | Rotate `thanos.log` at 20 MB |
 | `THANOS_LOG_BACKUP_COUNT` | `5` | Keep 5 rotated copies |
 | `THANOS_LOG_CONSOLE` | `true` | `run.sh` sets it to `false` in managed production starts |
 | `THANOS_AUDIT_RETENTION_DAYS` | `365` | Nightly pruning window for `audit_log` — tunable in Settings |
-| `THANOS_EXECUTION_LOG_RETENTION_DAYS` | `90` | Retention for non-Runner execution logs — tunable in Settings |
-| `THANOS_REPO_RUN_LOG_RETENTION_DAYS` | `7` | Retention for Runner execution logs — tunable in Settings |
 
 ### ServiceNow + off-site backup
 
@@ -462,21 +339,6 @@ flag exported by `run.sh` always wins over any `THANOS_MODE` sitting in `.env`.
 
 > Thanos uses **`gcloud storage`** for all bucket access. Legacy path
 > variables from before that switch are ignored - set `THANOS_GCLOUD_PATH`.
-
-### Runner sandbox, artifacts, and secrets
-
-| Variable | Default | Why it matters |
-|---|---|---|
-| `THANOS_REPO_RUN_CPU_SECONDS` | `300` | `RLIMIT_CPU` for repo-backed runs |
-| `THANOS_REPO_RUN_MEMORY_MB` | `2048` | `RLIMIT_AS` ceiling (`0` disables) |
-| `THANOS_REPO_RUN_MAX_PROCESSES` | `256` | `RLIMIT_NPROC` fork-bomb guard (`0` disables) |
-| `THANOS_REPO_RUN_MAX_FILE_MB` | `512` | `RLIMIT_FSIZE` per-file cap (`0` disables) |
-| `THANOS_REPO_CLONE_TIMEOUT_SECONDS` | `180` | Clone-only wall-clock timeout |
-| `THANOS_REPO_MAX_CLONE_MB` | `512` | Max checked-out working tree size |
-| `THANOS_REPO_RUN_ARTIFACT_MAX_FILES` | `50` | Max artifact files per run |
-| `THANOS_REPO_RUN_ARTIFACT_MAX_TOTAL_MB` | `50` | Total artifact size cap |
-| `THANOS_USER_SECRET_MAX_PER_USER` | `100` | Secret-count guard rail |
-| `THANOS_USER_SECRET_MAX_VALUE_BYTES` | `16384` | Max bytes per secret value |
 
 ---
 
@@ -526,7 +388,6 @@ Archive contents:
 Deliberately **not** included:
 
 - `.env`
-- run logs
 - anything already in git
 
 ### Recover onto a brand-new server
@@ -544,7 +405,7 @@ Then:
 3. click **Restore latest from bucket**
 4. type `RESTORE`
 
-That restores tasks, teams, users, notes, Runner data, audit history, and the
+That restores tasks, teams, users, notes, audit history, and the
 rest of the live database.
 
 ### What admins can do from the UI
@@ -732,7 +593,6 @@ The codebase has been validated around:
 - auth, RBAC, weak-password rejection, and login lockout
 - freeze sync
 - calendar/task CRUD
-- Runner execution flow and live logs
 - to-do APIs
 - native `run.sh start/stop/restart/status/logs` deployment flow
 
@@ -744,13 +604,13 @@ The codebase has been validated around:
 ToolBox/thanos/
 ├── backend/
 │   ├── app/
-│   │   ├── models/           # audit, backup, freezes, git/runner, notes, recurring,
+│   │   ├── models/           # audit, backup, freezes, notes, recurring,
 │   │   │                     # tasks, teams, todo, users, preferences, user-sync
 │   │   ├── schemas/          # Pydantic request/response models
-│   │   ├── routers/          # auth, tasks, recurring, freezes, git, notes, todo,
-│   │   │                     # teams, audit, admin, cloud, system, scripts(ws only)
-│   │   ├── services/         # recurrence_engine, repo_runner, repo_run_service,
-│   │   │                     # scheduler, snow_sync, cloud_backup, user_sync, etc.
+│   │   ├── routers/          # auth, tasks, recurring, freezes, notes, todo,
+│   │   │                     # teams, audit, admin, cloud, system, calendar
+│   │   ├── services/         # recurrence_engine, scheduler, snow_sync,
+│   │   │                     # cloud_backup, user_sync, etc.
 │   │   ├── config.py
 │   │   ├── database.py
 │   │   ├── main.py
@@ -762,9 +622,9 @@ ToolBox/thanos/
 │   ├── public/ui-config.json
 │   ├── src/
 │   │   ├── pages/           # Dashboard, CalendarPage, CalendarConfig, Freezes,
-│   │   │                    # Recurring, Runner, TodoList, Notes, Audit, Users,
+│   │   │                    # Recurring, TodoList, Notes, Audit, Users,
 │   │   │                    # Admin, Settings, Login
-│   │   ├── components/      # TimezoneBar, ScriptRunPanel, CloudBackupPanel,
+│   │   ├── components/      # TimezoneBar, CloudBackupPanel,
 │   │   │                    # MyDataPanel, TeamSwitcher, helpers
 │   │   ├── api/             # axios client + TanStack Query hooks
 │   │   └── store/           # auth, team, theme, timezone, UI preferences
@@ -778,5 +638,5 @@ ToolBox/thanos/
 ```
 
 If you're onboarding: start with **Quick start**, then **Server mode vs local
-mode**, then **Calendar / Release trains / Runner**. That's the shortest path
+mode**, then **Calendar / Release trains**. That's the shortest path
 from "what is this?" to "I can use it on release day without fear." ✨

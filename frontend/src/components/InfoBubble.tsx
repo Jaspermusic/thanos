@@ -6,8 +6,8 @@
  * behind the icon is what lets the pages stay uncluttered - the guidance is
  * there the first time you need it and invisible every time after.
  *
- * Extracted from NotesHelp/RunnerHelp, which had grown identical copies of
- * this markup, so the icon and card look the same everywhere.
+ * Extracted from page-specific help popovers that had grown identical copies
+ * of this markup, so the icon and card look the same everywhere.
  */
 export default function InfoBubble({
   label,

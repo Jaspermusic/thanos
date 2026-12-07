@@ -30,8 +30,8 @@ MIN_PASSWORD_LENGTH = 8
 
 
 class Role(str, Enum):
-    admin = "admin"  # full control: manage users, scripts, everything
-    operator = "operator"  # can manage tasks/recurring and run scripts
+    admin = "admin"  # full control: manage users, settings, everything
+    operator = "operator"  # can manage tasks/recurring
     viewer = "viewer"  # read-only
 
 
@@ -147,9 +147,9 @@ async def authenticate_token(token: str, db: AsyncSession) -> User | None:
     """Resolve a bearer token to a live, active user, or None if it is
     invalid, expired, revoked, or belongs to a deleted/disabled account.
 
-    Shared by the HTTP dependency below and the WebSocket handshake so
-    there is exactly one implementation of "is this token good?" - a second
-    copy is how an endpoint ends up quietly not checking something.
+    Kept separate from the HTTP dependency below so there is exactly one
+    implementation of "is this token good?" - a second copy is how an
+    endpoint ends up quietly not checking something.
     """
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
@@ -202,8 +202,8 @@ async def has_any_editor_membership(db: AsyncSession, user: User) -> bool:
     site-wide role to hand out any more (see `schemas/auth.py`'s
     `UserCreate`): everybody is created as a viewer, and the only thing
     that varies is which applications they were granted edit access to.
-    Without this, the operator-gated endpoints below - running scripts,
-    managing schedules and environment tags, reading the audit log -
+    Without this, the operator-gated endpoints below - managing tasks,
+    release trains and environment tags, reading the audit log -
     would be reachable by nobody but the site admin.
     """
     result = await db.execute(

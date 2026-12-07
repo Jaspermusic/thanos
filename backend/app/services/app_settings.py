@@ -73,6 +73,30 @@ def _publish(value: AppSettings, raw: dict) -> None:
     features.set_overrides(value.features)
 
 
+def _drop_retired(raw: dict) -> dict:
+    """Strip keys and feature names this version no longer knows about.
+
+    Settings get removed over time (e.g. the Runner's retention, sandbox and
+    execution-limit knobs, and the `runner` feature switch). A row written
+    by an older version still carries them, and since the model forbids
+    unknown keys they would otherwise invalidate the *whole* row and throw
+    away every still-valid customisation along with the dead ones.
+    """
+    known = set(AppSettings.model_fields)
+    retired = sorted(set(raw) - known)
+    clean = {key: value for key, value in raw.items() if key in known}
+    toggles = clean.get("features")
+    if isinstance(toggles, dict):
+        known_features = {f.value for f in features.Feature}
+        retired_features = sorted(set(toggles) - known_features)
+        if retired_features:
+            clean["features"] = {name: on for name, on in toggles.items() if name in known_features}
+            retired.extend(f"features.{name}" for name in retired_features)
+    if retired:
+        log.info("app_settings.retired_keys_ignored", keys=retired)
+    return clean
+
+
 def _coerce(raw: dict) -> tuple[AppSettings, dict]:
     """Validate a raw dict, falling back to defaults if it is unusable.
 
@@ -82,6 +106,7 @@ def _coerce(raw: dict) -> tuple[AppSettings, dict]:
     recoverable (the operator re-saves from the Settings page); refusing to
     start is not.
     """
+    raw = _drop_retired(raw)
     try:
         return AppSettings(**raw), raw
     except Exception as exc:  # noqa: BLE001 - any validation problem is handled the same way

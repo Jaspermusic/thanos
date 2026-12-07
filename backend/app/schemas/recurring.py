@@ -10,6 +10,7 @@ DEFAULT_RECURRING_APP_NAME = "General"
 class RecurrenceRuleIn(BaseModel):
     effective_from: date
     interval_weeks: int = Field(default=2, ge=1)
+    start_number: int | None = Field(default=None, ge=0)
 
 
 class RecurrenceRuleOut(RecurrenceRuleIn):

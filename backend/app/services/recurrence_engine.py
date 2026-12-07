@@ -5,7 +5,9 @@ OccurrenceOverrides, generate concrete occurrences for a date range. Rules
 take effect from their `effective_from` date forward, so cadence can be
 changed mid-flight (e.g. every 2 weeks -> every 3 weeks starting a future
 date) without disturbing already-generated history. The release number in
-the title always increments by 1 per occurrence in chronological order.
+the title increments by 1 per occurrence in chronological order, unless a
+rule sets `start_number`, which restarts the count at that rule's first slot
+(yearly release resets such as R26.26 -> R27.01).
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ def generate_occurrences(rt: RecurringTask, range_start: date, range_end: date) 
     current_date = first_rule.effective_from
     number = rt.start_number
     rules_sorted = sorted(rt.rules, key=lambda r: r.effective_from)
+    restarted: set[int] = set()
 
     for _ in range(4000):
         if current_date > scan_end:
@@ -73,6 +76,13 @@ def generate_occurrences(rt: RecurringTask, range_start: date, range_end: date) 
         if rule.interval_weeks <= 0:
             break
         step = timedelta(weeks=rule.interval_weeks)
+
+        # A rule carrying start_number restarts the sequence at the first
+        # slot inside its window. Must run before the fast-forward below,
+        # which counts steps from here and never jumps past a rule start.
+        if rule.start_number is not None and id(rule) not in restarted:
+            restarted.add(id(rule))
+            number = rule.start_number
 
         # Fast-forward: for a recurring task whose effective_from is far in
         # the past relative to the requested range, jump straight to just

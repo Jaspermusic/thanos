@@ -126,7 +126,11 @@ async def test_reorder_notes_persists_manual_order(client: AsyncClient, admin_to
 
     reordered = await client.put(
         "/api/notes/reorder",
-        json=[{"note_id": ids[0], "position": 0}, {"note_id": ids[1], "position": 1}, {"note_id": ids[2], "position": 2}],
+        json=[
+            {"note_id": ids[0], "position": 0},
+            {"note_id": ids[1], "position": 1},
+            {"note_id": ids[2], "position": 2},
+        ],
         headers=headers,
     )
     assert reordered.status_code == 200
@@ -190,7 +194,11 @@ async def test_reorder_notes_rejects_unknown_note_without_partial_writes(client:
 
     resp = await client.put(
         "/api/notes/reorder",
-        json=[{"note_id": a["id"], "position": 0}, {"note_id": 999999, "position": 1}, {"note_id": b["id"], "position": 2}],
+        json=[
+            {"note_id": a["id"], "position": 0},
+            {"note_id": 999999, "position": 1},
+            {"note_id": b["id"], "position": 2},
+        ],
         headers=headers,
     )
     assert resp.status_code == 404

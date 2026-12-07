@@ -384,10 +384,19 @@ do_start() {
   # script-run registry and the scheduler all live in this one process's
   # memory (see app/main.py's _check_single_worker), so more than one
   # worker here would silently fragment that state across processes.
-  local uvicorn_args=(app.main:app --host "$BIND_HOST" --port "$PORT" --no-access-log --workers 1)
-  local launcher=(uv run uvicorn "${uvicorn_args[@]}")
+  #
+  # `python -m uvicorn` rather than the `uvicorn` console script: the script
+  # is a tiny file whose shebang hard-codes an absolute path to .venv/bin/python.
+  # Move or rename the project folder and that shebang dangles, the script
+  # becomes unexecutable, and `uv run uvicorn` quietly falls through to whatever
+  # `uvicorn` happens to be on PATH (e.g. a system-wide one on another Python)
+  # - which then fails on `import structlog` with none of the project's
+  # dependencies in sight. Going through the interpreter resolved by `uv run`
+  # keeps the module lookup inside the project environment, always.
+  local uvicorn_args=(-m uvicorn app.main:app --host "$BIND_HOST" --port "$PORT" --no-access-log --workers 1)
+  local launcher=(uv run python "${uvicorn_args[@]}")
   if command -v setsid >/dev/null 2>&1; then
-    launcher=(setsid uv run uvicorn "${uvicorn_args[@]}")
+    launcher=(setsid uv run python "${uvicorn_args[@]}")
   fi
   (
     cd "$BACKEND_DIR"

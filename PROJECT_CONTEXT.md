@@ -58,8 +58,8 @@ handles their own git workflow separately.
   `date-fns` / `date-fns-tz` for timezone-aware date math, `clsx`,
   `react-hot-toast`, JetBrains Mono font (`@fontsource/jetbrains-mono`).
 - **Deployment**: Native, no containers. A single `uvicorn` process
-  (started via `run.sh`) serves both the REST/WebSocket API (`/api/*`,
-  `/ws`) *and* the built React app (static files + SPA-fallback route) on
+  (started via `run.sh`) serves both the REST API (`/api/*`)
+  *and* the built React app (static files + SPA-fallback route) on
   one port (`:8080` by default, override with `THANOS_PORT`). `run.sh`
   syncs backend deps with `uv sync --frozen --no-dev`, builds the frontend
   with `npm run build`, then launches uvicorn in the background with a
@@ -85,17 +85,16 @@ ToolBox/thanos/
 │   │   ├── models/              # SQLAlchemy ORM: task, recurring, freeze, todo,
 │   │   │                        #   audit, user
 │   │   ├── schemas/              # Pydantic request/response models (1:1 with models)
-│   │   ├── routers/              # REST/WS endpoints - one file per feature area
-│   │   │                        #   (tasks, recurring, freezes, todo, scripts,
-│   │   │                        #   calendar, teams, notes, environment_tags,
-│   │   │                        #   script_schedules, system, audit, auth)
-│   │   └── services/             # business logic: recurrence_engine, script_runner,
+│   │   ├── routers/              # REST endpoints - one file per feature area
+│   │   │                        #   (tasks, recurring, freezes, todo, calendar,
+│   │   │                        #   teams, notes, environment_tags, system,
+│   │   │                        #   audit, auth, admin, cloud, app_settings)
+│   │   └── services/             # business logic: recurrence_engine,
 │   │                             #   scheduler (APScheduler jobs), audit, snow_sync
 │   │                             #   (ServiceNow freeze calendar),
 │   │                             #   db_backup (automatic SQLite snapshots)
 │   ├── tests/                    # pytest suite - run from backend/ with `.venv/bin/pytest`
-│   └── scripts/                  # example shell scripts (nothing is seeded into the
-│                                 #   registry - operators add their own from the UI)
+│   └── scripts/                  # one-off utility scripts (not used by the app)
 ├── frontend/
 │   ├── public/
 │   │   └── ui-config.json        # runtime-editable theme config (section 7)
@@ -103,13 +102,13 @@ ToolBox/thanos/
 │   │                              #   FastAPI (main.py mounts this if it exists)
 │   ├── src/
 │   │   ├── pages/                 # one file per route (Dashboard, CalendarPage,
-│   │   │                          #   CalendarConfig, Freezes, Recurring, Scripts,
+│   │   │                          #   CalendarConfig, Freezes, Recurring, Admin,
 │   │   │                          #   TodoList, Notes, Audit, Users, Settings, Login)
 │   │   ├── components/            # EnvChip, FreezeChip, TimezoneBar, TeamSwitcher,
-│   │   │                          #   ScriptRunPanel, ProtectedRoute
+│   │   │                          #   ProtectedRoute
 │   │   ├── api/                   # axios client (client.ts) + TanStack Query hooks
 │   │   │                          #   split per feature (hooks.ts = calendar/tasks/
-│   │   │                          #   recurring/freezes/scripts, todoHooks.ts,
+│   │   │                          #   recurring/freezes, todoHooks.ts,
 │   │   │                          #   systemHooks.ts)
 │   │   ├── config/uiConfig.ts     # loads public/ui-config.json at startup (section 7)
 │   │   ├── store/                  # Zustand: authStore (JWT/role/username),
@@ -119,8 +118,7 @@ ToolBox/thanos/
 │   │   └── types/                  # shared TS types + color constant tables
 ├── thanos_data/                     # SQLite DB + logs + pidfile (created on first run,
 │                                    #   gitignored, single source of truth for state)
-├── scripts/                        # host-level ops scripts (NOT the in-app Scripts
-│   │                                #   registry - these are for the operator):
+├── scripts/                        # host-level ops scripts for the operator:
 │   │                                #   db_backup.sh, db_restore.sh
 ├── run.sh                            # start/stop/restart/status/logs process manager
 │                                     #   (uv + npm, no Docker - see section on deployment)
@@ -164,14 +162,19 @@ ToolBox/thanos/
   compatibility with live rows.
 - **AuditLog** (`models/audit.py`) — append-only record of mutating actions
   (who did what, when) surfaced on the Audit Log page (operator+ only).
-- **ScriptRegistration** / **ScriptSchedule** (`models/script.py`) — the old
-  built-in Script Registry's tables. The feature was decommissioned in
-  favour of Runner (see below); the models and their DB tables are kept
-  (additive-only migrations, never dropped) so historical `ExecutionLog`
-  rows referencing `script_id` stay readable, but nothing can create new
-  rows in `script_entries`/`script_params`/`script_schedules` any more —
-  `routers/scripts.py` was gutted down to just the shared run-log
-  WebSocket, and `routers/script_schedules.py` was deleted outright.
+- **Retired Runner / Script-registry tables.** The Runner (git-backed
+  script execution) and the older built-in Script Registry were removed
+  entirely - routers, services, scheduler jobs, settings and UI. Their
+  tables (`git_credentials`, `git_repos`, `repo_scripts`,
+  `repo_script_schedules`, `user_secrets`, `execution_logs`,
+  `script_entries`, `script_params`, `script_schedules`) are deliberately
+  **left in existing databases, untouched** (no ORM models, no migrations,
+  no retention jobs); fresh databases never create them. Likewise
+  `tasks.script_ref`/`script_params` and `recurring_tasks.script_ref`/
+  `script_params` stay in the models, schemas and user-sync exports for
+  backup compatibility, but nothing in the UI reads or writes them.
+  Stored app settings for removed knobs (and the old `runner` feature
+  switch) are stripped on load by `services/app_settings._drop_retired`.
 
 **Logging.** Two files, deliberately separate. `logs/thanos.log` is the
 structured JSON log (one line per request plus scheduler/backup events),
@@ -187,85 +190,6 @@ file from the rotating one, because the shell's `O_APPEND` descriptor and
 the handler's rename-and-recreate cycle cannot share an inode safely.
 `run.sh` sets `THANOS_LOG_CONSOLE=false` and `--no-access-log` to keep
 `app.log` from growing with traffic.
-- **GitCredential** / **GitRepo** / **RepoScript** (`models/git.py`) — the
-  repo-backed script runner ("run code straight from GitHub"). A
-  `GitCredential` is one user's PAT for one host, stored Fernet-encrypted
-  (`services/secrets.py`, key derived from `settings.secret_key` via HKDF)
-  and **never returned by any endpoint** — only `configured` + the last 4
-  chars. `GitRepo`/`RepoScript` use the **Notes sharing model** (`user_id`
-  personal, optional `team_id` shared with editors of that team), *not* the
-  script-registry model. Execution goes through
-  `services/repo_runner.py` (the security surface: sandbox, rlimits, env
-  allowlist, path containment, redaction) orchestrated by
-  `services/repo_run_service.py`, and reuses the built-in runner's run
-  lifecycle so runs share the same `run_id`, WebSocket, concurrency budget
-  and `ExecutionLog` history.
-
-  **Both runners are shell-only.** The registry's `kind: "python"` (which
-  imported a callable into the Thanos process) and the repo runner's
-  eight-interpreter `RUNTIMES` registry are both gone; every entry point is
-  handed to `bash`, and a script wanting Go/Node/a specific Python installs
-  it itself in its first line. One execution path means one place that
-  enforces timeouts, rlimits, redaction and staging. Legacy `kind='python'`
-  rows fail validation rather than being reinterpreted; the columns survive
-  because `_add_missing_columns` only ever *adds*.
-
-  `services/stages.py` implements Jenkins-Blue-Ocean-style staging for the
-  repo runner: `# [STAGE] name` lines are rewritten **in place in the
-  disposable checkout** into `printf` of an internal marker — one line in,
-  one line out, so line numbers and `$0` survive — and the script still runs
-  as a single bash process so state carries across stages. Guarded by
-  heredoc tracking and `bash -n`; either failing discards the rewrite and
-  runs the original. `RepoScript.flow_json` caches only the stage *names*,
-  refreshed on every run and by `POST /api/git/scripts/{id}/flow`;
-  `ExecutionLog.stages` holds the per-run timeline. Not implemented for the
-  script registry, whose scripts live on disk and are not disposable, so
-  rewriting them in place would be unsafe.
-
-  `UserSecret` is a named, Fernet-encrypted value injected into a run as an
-  environment variable (the GitHub Actions model). It uses the same Notes
-  sharing rule, is **never returned by any endpoint** (metadata only), and
-  is redacted from all run output by `repo_runner.redact`. **This is the one
-  model in Thanos with no admin override at all** — not read, not edit, not
-  delete, not share (404, never 403). "Manage but not read" is not a
-  boundary: replacing a value with a known one reads it back out of the next
-  run's environment. See `services/user_secrets.py`'s `EDITOR_ROLES` comment
-  and `routers/git.py`'s `_get_secret_or_404` / `_assert_secret_shareable`
-  before adding one.
-
-  `RepoScriptSchedule` is a cron schedule for a runner script, held
-  separately from `ScriptSchedule` because that model's `script_name` is a
-  real FK. Its `user_id` is the identity the scheduled run executes as, and
-  is therefore a security boundary, not bookkeeping.
-
-  `ExecutionLog` carries `repo_script_id` and `run_owner_id` (both plain
-  nullable integers, *not* FKs, so an audit record outlives the thing it
-  ran). `repo_script_id` is what separates runner runs from built-in ones —
-  the two retention jobs in `scheduler.py` filter on it and **must stay
-  disjoint**, or one will start eating the other's history.
-
-  User-facing name: this feature is called **"Runner"** in the UI
-  (`/runner`, `frontend/src/pages/Runner.tsx`). The API paths remain
-  `/api/git/...` and the models keep their `Repo*`/`Git*` names.
-
-  **`finished_at IS NULL` means "this run is still executing."** A runner
-  run's row is INSERTed when the run starts (so it has a job number, can be
-  listed live and can be cancelled) and UPDATEd when it ends. The row
-  therefore spends the whole run holding its column defaults — `success =
-  False`, `returncode = -1`, `duration_s = 0` — which are indistinguishable
-  from a genuine failure. Consequences that must never be undone:
-    - Every aggregate and every delete over runner runs goes through
-      `runner_stats._FINISHED_RUNNER_RUN`, and the retention job in
-      `scheduler.py` carries the same `finished_at.isnot(None)` filter.
-      Without them the admin report counts live runs as failures and
-      retention deletes rows whose finalizer then updates nothing.
-    - `ExecutionLog.id` **is** the job number. Do not add a separate counter.
-    - `reconcile_interrupted_runs()` runs once in `lifespan`, before the
-      scheduler starts, and is only safe there: at that instant no run of
-      this process exists, so every unfinished row belongs to a previous
-      one. Calling it anywhere else would close out live runs.
-    - Built-in (registry) runs still persist once, at the end, but stamp
-      `finished_at` too, so the rule holds for every row in the table.
 
 No Alembic — see section 6 for how schema changes are handled instead.
 
@@ -286,29 +210,16 @@ No Alembic — see section 6 for how schema changes are handled instead.
   kept (everything else filtered out) per explicit user request. Runs once
   at startup + daily via APScheduler (`services/scheduler.py`,
   `snow_sync_hour_utc` in config, default 05:00 UTC).
-- **Scripts page — decommissioned.** The built-in Script Registry
-  (`routers/scripts.py`, `routers/script_schedules.py`, `pages/Scripts.tsx`)
-  was removed in favour of Runner, which covers the same ground (run a
-  shell script, attach it to a task/train, schedule it on a cron) with a
-  GitHub-backed source of truth instead of files living on the server.
-  `Task.script_ref` / `RecurringTask.script_ref` now store a Runner
-  `RepoScript.id` (as a string) instead of a registry script name — no
-  schema change was needed since neither field was ever validated
-  server-side. `/scripts` and `/repo-scripts` both redirect to `/runner`
-  in the frontend router for old bookmarks. The only piece of the old
-  router kept alive is the `/api/scripts/ws/runs/{run_id}` WebSocket
-  (`routers/scripts.py` is now just that one route) — Runner's frontend
-  hook (`useRunLogStream.ts`) is hardcoded to that exact path, and moving
-  it would gain nothing while risking a client/server mismatch mid-deploy.
-  `services/script_runner.py` was likewise split: shared run-lifecycle/
-  pub-sub plumbing stayed (Runner's `repo_run_service.py` depends on it),
-  registry-only execution code (`validate_entry`, `_run_shell`, `execute`,
-  etc.) was deleted.
+- **Runner / Scripts — removed.** `/runner`, `/scripts` and
+  `/repo-scripts` redirect to the Dashboard for old bookmarks; persisted
+  landing-page preferences pointing at them fall back to `/`
+  (`uiPreferencesStore.isLandingPage`). All `/api/git/*`,
+  `/api/scripts/*` and `/api/admin/runner/*` endpoints are gone (404).
 - **Calendar page** (`CalendarPage.tsx`) is the flagship view - FullCalendar
   wrapped with: environment-colored task events driven by live
   `/api/environment-tags` data, PROD/CERT freeze-day badges (small pill
   buttons, not a full-cell background wash), click-a-day-to-create via the
-  simplified title/CR/date/script modal, drag-to-reschedule, explicit
+  simplified title/CR/date modal, drag-to-reschedule, explicit
   same-day ordering via persisted `Task.position`, and click-a-task-to-edit
   directly (no separate view-then-edit step). See section 9 for
   calendar-specific gotchas before touching this file.
@@ -348,7 +259,7 @@ No Alembic — see section 6 for how schema changes are handled instead.
   with health of the application").
 - **Nav** (`layout/AppLayout.tsx`) — three groups: `TOP_NAV` (Dashboard),
   collapsible `RELEASE_OPS_NAV` (Calendar/Calendar Config/Freezes/Release
-  Trains/Scripts - grouped together as one cohesive workflow), `BOTTOM_NAV`
+  Trains - grouped together as one cohesive workflow), `BOTTOM_NAV`
   (To-Do/Audit/Users). Sidebar pin state and the Release-Ops group's
   open/closed state both persist to `localStorage`.
 
@@ -420,14 +331,6 @@ reference it with a fallback somewhere in `index.css` (or inline style),
 add the matching key + a short `_note` to `ui-config.json`, then map
 `config key -> CSS variable name` in the `COLOR_VAR_MAP`/`FONT_VAR_MAP`
 objects in `uiConfig.ts`. That's the entire pattern.
-
-**Runtime note for host-side shell scripts**: Thanos runs natively as
-whatever user starts `./run.sh` - it *is* the host user process, so it
-automatically inherits `~/.config/gcloud` and the real ToolBox script
-paths with zero extra configuration (no bind-mounts, no `CLOUDSDK_CONFIG`
-override, no uid/gid matching needed - this was all Docker-only
-bookkeeping that's simply gone now). Scripts registered with their real
-absolute host path just work.
 
 ## 8. (Removed) Bookmark import + tree migration
 

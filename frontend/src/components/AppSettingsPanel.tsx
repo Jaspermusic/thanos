@@ -37,7 +37,7 @@ const GROUPS: { label: string; description: string; match: (name: string) => boo
   },
   {
     label: "Retention",
-    description: "How long log and audit history is kept before it is purged.",
+    description: "How long audit history is kept before it is purged.",
     match: (n) => n.endsWith("_retention_days"),
   },
   {
@@ -47,13 +47,7 @@ const GROUPS: { label: string; description: string; match: (name: string) => boo
       n.startsWith("daily_digest_") ||
       n.startsWith("maintenance_") ||
       n.startsWith("db_backup_") ||
-      n.startsWith("sandbox_cleanup_") ||
       n.startsWith("user_sync_"),
-  },
-  {
-    label: "Execution limits",
-    description: "Ceilings applied to Runner jobs.",
-    match: (n) => n.startsWith("max_") || n.startsWith("run_") || n.startsWith("sandbox_"),
   },
   {
     label: "Interface",

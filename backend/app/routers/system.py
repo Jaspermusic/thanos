@@ -69,7 +69,6 @@ async def deployment_config():
             "calendar_days_ahead": cfg.ui_calendar_days_ahead,
             "freezes_days_back": cfg.ui_freezes_days_back,
             "freezes_days_ahead": cfg.ui_freezes_days_ahead,
-            "runner_history_limit": cfg.ui_runner_history_limit,
         },
     }
 
@@ -90,7 +89,7 @@ async def system_status(db: AsyncSession = Depends(get_db), user=Depends(get_cur
     # Everyone is auto-enrolled as a *viewer* of every team, so membership
     # alone is the same set for everybody and would make this dashboard
     # identical for all users. Editor access marks the applications a
-    # person actually works on - the same rule Notes, Repo Scripts and the
+    # person actually works on - the same rule Notes and the
     # Dashboard's due-today list use. Admins deliberately keep the full
     # view; theirs is the account that needs to see across everything.
     #

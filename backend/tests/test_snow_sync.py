@@ -111,7 +111,9 @@ async def test_sync_endpoint_persists_windows(client: AsyncClient, admin_token: 
 
 
 @pytest.mark.asyncio
-async def test_sync_reports_missing_base_url_clearly(client: AsyncClient, admin_token: str, monkeypatch, runtime_settings):
+async def test_sync_reports_missing_base_url_clearly(
+    client: AsyncClient, admin_token: str, monkeypatch, runtime_settings
+):
     """A blank base URL used to surface as httpx's "Request URL is missing an
     'http://' or 'https://' protocol", which points at the HTTP client rather
     than at the one setting the operator has to fix."""
@@ -130,7 +132,9 @@ async def test_sync_reports_missing_base_url_clearly(client: AsyncClient, admin_
 
 
 @pytest.mark.asyncio
-async def test_sync_rejects_base_url_without_scheme(client: AsyncClient, admin_token: str, monkeypatch, runtime_settings):
+async def test_sync_rejects_base_url_without_scheme(
+    client: AsyncClient, admin_token: str, monkeypatch, runtime_settings
+):
     from app import config as config_module
 
     runtime_settings(snow_sync_enabled=True)
@@ -311,7 +315,9 @@ async def test_empty_sync_does_not_wipe_existing_windows(
     assert "kept the previous" in second["message"]
 
     # The real proof: the window is still queryable.
-    listed = (await client.get("/api/freezes?start=2026-12-01T00:00:00&end=2027-02-01T00:00:00", headers=headers)).json()
+    listed = (
+        await client.get("/api/freezes?start=2026-12-01T00:00:00&end=2027-02-01T00:00:00", headers=headers)
+    ).json()
     assert len(listed) == 1, "existing freeze windows must survive an empty sync"
 
 

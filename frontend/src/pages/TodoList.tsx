@@ -18,9 +18,24 @@ import {
 import type { TodoFolder, TodoFolderState, TodoItem, TodoItemUpdate } from "../types/todo";
 import { deadlineDateKey, openTodayTodos } from "../utils/todoToday";
 import { useDragSort, type DragSortResult } from "../hooks/useDragSort";
+import {
+  LAST_TODO_TASK_KEY,
+  LAST_TODO_VIEW_KEY,
+  readLastSelection,
+  readLastSelectionId,
+  writeLastSelection,
+} from "../utils/lastSelection";
 
 const MY_DAY_VIEW_ID = "my-day" as const;
 const TASKS_VIEW_ID = "tasks" as const;
+
+type TodoViewId = number | typeof MY_DAY_VIEW_ID | typeof TASKS_VIEW_ID;
+
+function readLastTodoView(): TodoViewId | null {
+  const raw = readLastSelection(LAST_TODO_VIEW_KEY);
+  if (raw === MY_DAY_VIEW_ID || raw === TASKS_VIEW_ID) return raw;
+  return readLastSelectionId(LAST_TODO_VIEW_KEY);
+}
 
 /** Name of the auto-provisioned inbox that backs quick-capture from the
  * Tasks tab. Ownership of a to-do is derived through its parent list, so
@@ -125,8 +140,8 @@ export default function TodoList() {
   const autosaveItem = useUpdateTodoItem();
   const deleteItem = useDeleteTodoItem();
 
-  const [selectedListId, setSelectedListId] = useState<number | typeof MY_DAY_VIEW_ID | typeof TASKS_VIEW_ID | null>(null);
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+  const [selectedListId, setSelectedListId] = useState<TodoViewId | null>(readLastTodoView);
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(() => readLastSelectionId(LAST_TODO_TASK_KEY));
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDeadline, setNewTaskDeadline] = useState("");
   // The folder title is edited in place, directly in the header - like a
@@ -388,6 +403,22 @@ export default function TodoList() {
     setSelectedListId(foldersByState.active[0]?.id ?? visibleFolders[0]?.id ?? MY_DAY_VIEW_ID);
   }, [folderMap, foldersByState.active, foldersLoading, selectedListId, visibleFolders]);
 
+  // Remember the open list and task so leaving To-Do and coming back
+  // resumes here. A remembered task that no longer exists is dropped once
+  // items have loaded (a remembered list is validated by the effect above).
+  useEffect(() => {
+    if (selectedListId !== null) writeLastSelection(LAST_TODO_VIEW_KEY, selectedListId);
+  }, [selectedListId]);
+
+  useEffect(() => {
+    if (itemsLoading) return;
+    if (selectedTaskId !== null && !items.some((item) => item.id === selectedTaskId)) {
+      setSelectedTaskId(null);
+      return;
+    }
+    writeLastSelection(LAST_TODO_TASK_KEY, selectedTaskId);
+  }, [items, itemsLoading, selectedTaskId]);
+
   // Reset the completed-tasks toggle every time the visible list changes -
   // otherwise expanding "Completed" in one list (or My Day) left it open
   // when switching to the next, which reads as unrelated state leaking
@@ -494,7 +525,9 @@ export default function TodoList() {
    * Click anywhere outside the detail panel dismisses it, so there is no need
    * to hunt for the close button. Task rows are exempt: they set their own
    * selection, and closing on their mousedown would fight the click that
-   * opens the next task.
+   * opens the next task. Clicks outside the To-Do page itself (app nav,
+   * header) are ignored too, so navigating away and back resumes with the
+   * same task still open.
    */
   useEffect(() => {
     if (selectedTaskId === null) return;
@@ -503,6 +536,7 @@ export default function TodoList() {
       if (!target || !target.isConnected) return;
       if (target.closest('[data-testid="todo-detail-panel"]')) return;
       if (target.closest("[data-todo-keep-detail-open]")) return;
+      if (!target.closest('[data-testid="todo-page"]')) return;
       closeDetail();
     }
     document.addEventListener("mousedown", handlePointerDown);
@@ -554,10 +588,9 @@ export default function TodoList() {
       const typing = isTypingTarget(event.target);
 
       if (event.key.toLowerCase() === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && !typing) {
-        // The Tasks tab has its own add-task box (quick capture), so the
-        // shortcut applies there too - only views without a composer
-        // (My Day) are excluded.
-        if ((!selectedFolder && !isTasksSelected) || mutationBusy) return;
+        // My Day and Tasks have their own quick-capture box, so the
+        // shortcut applies everywhere a composer is shown.
+        if ((!selectedFolder && !isTasksSelected && !isMyDaySelected) || mutationBusy) return;
         event.preventDefault();
         addTaskInputRef.current?.focus();
         return;
@@ -596,7 +629,7 @@ export default function TodoList() {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mutationBusy, selectedFolder, isTasksSelected, selectedTaskId, visibleTasks]);
+  }, [mutationBusy, selectedFolder, isTasksSelected, isMyDaySelected, selectedTaskId, visibleTasks]);
 
   /** Creates a list immediately (named "New list") and hands focus to its
    * title field, already selected - no separate "new list" form/dialog to
@@ -684,7 +717,7 @@ export default function TodoList() {
 
   async function createTaskAtBottom(event: FormEvent) {
     event.preventDefault();
-    if (!selectedFolder && !isTasksSelected) return;
+    if (!selectedFolder && !isTasksSelected && !isMyDaySelected) return;
     const title = newTaskTitle.trim();
     if (!title) {
       toast.error("Task title is required");
@@ -693,8 +726,9 @@ export default function TodoList() {
 
     // The Tasks tab only shows dated work, so a quick task with no date
     // would be saved and then immediately vanish from the view that
-    // created it. Default to today rather than silently hiding it.
-    const deadline = newTaskDeadline.trim() || (isTasksSelected ? todayDateKey : "");
+    // created it. Default to today rather than silently hiding it. My Day
+    // is literally "due today", so its quick tasks are always today.
+    const deadline = isMyDaySelected ? todayDateKey : newTaskDeadline.trim() || (isTasksSelected ? todayDateKey : "");
 
     try {
       const folderId = selectedFolder ? selectedFolder.id : await resolveQuickTasksFolderId();
@@ -1129,7 +1163,7 @@ export default function TodoList() {
                       )
                     : renderActiveTasks(activeItems, completedItems, undefined, taskDrag)}
 
-                {isTasksSelected || (!isMyDaySelected && selectedFolder) ? (
+                {isTasksSelected || isMyDaySelected || selectedFolder ? (
                   <form
                     onSubmit={createTaskAtBottom}
                     className="mt-3 flex items-center gap-2 rounded-lg border border-thanos-border bg-thanos-panel-light/60 px-3 py-2"
@@ -1147,63 +1181,67 @@ export default function TodoList() {
                       value={newTaskTitle}
                       onChange={(event) => setNewTaskTitle(event.target.value)}
                       className="min-w-0 flex-1 bg-transparent text-sm text-thanos-text outline-none placeholder:text-thanos-text-dim"
-                      placeholder={isTasksSelected ? "Add a quick task" : "Add a task"}
+                      placeholder={isMyDaySelected ? "Add a task for today" : isTasksSelected ? "Add a quick task" : "Add a task"}
                       disabled={mutationBusy}
                       data-testid="todo-add-task-input"
                     />
-                    <button
-                      type="button"
-                      className={clsx(
-                        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                        newTaskDeadline === todayDateKey
-                          ? "border-thanos-arc/50 bg-thanos-arc/12 text-thanos-arc"
-                          : "border-thanos-border text-thanos-text-dim hover:text-thanos-text"
-                      )}
-                      onClick={() => setNewTaskDeadline((current) => (current === todayDateKey ? "" : todayDateKey))}
-                      disabled={mutationBusy}
-                    >
-                      today
-                    </button>
-                    <button
-                      type="button"
-                      className={clsx(
-                        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                        newTaskDeadline === tomorrowDateKey
-                          ? "border-thanos-arc/50 bg-thanos-arc/12 text-thanos-arc"
-                          : "border-thanos-border text-thanos-text-dim hover:text-thanos-text"
-                      )}
-                      onClick={() => setNewTaskDeadline((current) => (current === tomorrowDateKey ? "" : tomorrowDateKey))}
-                      disabled={mutationBusy}
-                    >
-                      tmrw
-                    </button>
-                    <label
-                      className={clsx(
-                        "relative shrink-0 cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                        newTaskDeadline && newTaskDeadline !== todayDateKey && newTaskDeadline !== tomorrowDateKey
-                          ? "border-thanos-arc/50 bg-thanos-arc/12 text-thanos-arc"
-                          : "border-thanos-border text-thanos-text-dim hover:text-thanos-text"
-                      )}
-                    >
-                      {newTaskDeadline && newTaskDeadline !== todayDateKey && newTaskDeadline !== tomorrowDateKey
-                        ? format(parseISO(newTaskDeadline), "MMM d")
-                        : "date"}
-                      <input
-                        type="date"
-                        value={newTaskDeadline}
-                        onChange={(event) => setNewTaskDeadline(event.target.value)}
-                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                        disabled={mutationBusy}
-                        data-testid="todo-add-task-deadline-input"
-                      />
-                    </label>
+                    {isMyDaySelected ? null : (
+                      <>
+                        <button
+                          type="button"
+                          className={clsx(
+                            "shrink-0 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                            newTaskDeadline === todayDateKey
+                              ? "border-thanos-arc/50 bg-thanos-arc/12 text-thanos-arc"
+                              : "border-thanos-border text-thanos-text-dim hover:text-thanos-text"
+                          )}
+                          onClick={() => setNewTaskDeadline((current) => (current === todayDateKey ? "" : todayDateKey))}
+                          disabled={mutationBusy}
+                        >
+                          today
+                        </button>
+                        <button
+                          type="button"
+                          className={clsx(
+                            "shrink-0 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                            newTaskDeadline === tomorrowDateKey
+                              ? "border-thanos-arc/50 bg-thanos-arc/12 text-thanos-arc"
+                              : "border-thanos-border text-thanos-text-dim hover:text-thanos-text"
+                          )}
+                          onClick={() => setNewTaskDeadline((current) => (current === tomorrowDateKey ? "" : tomorrowDateKey))}
+                          disabled={mutationBusy}
+                        >
+                          tmrw
+                        </button>
+                        <label
+                          className={clsx(
+                            "relative shrink-0 cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                            newTaskDeadline && newTaskDeadline !== todayDateKey && newTaskDeadline !== tomorrowDateKey
+                              ? "border-thanos-arc/50 bg-thanos-arc/12 text-thanos-arc"
+                              : "border-thanos-border text-thanos-text-dim hover:text-thanos-text"
+                          )}
+                        >
+                          {newTaskDeadline && newTaskDeadline !== todayDateKey && newTaskDeadline !== tomorrowDateKey
+                            ? format(parseISO(newTaskDeadline), "MMM d")
+                            : "date"}
+                          <input
+                            type="date"
+                            value={newTaskDeadline}
+                            onChange={(event) => setNewTaskDeadline(event.target.value)}
+                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            disabled={mutationBusy}
+                            data-testid="todo-add-task-deadline-input"
+                          />
+                        </label>
+                      </>
+                    )}
                   </form>
                 ) : null}
 
                 {isTasksSelected
-                  ? renderCompletedTasks(datedCompletedItems, (item) => folderMap.get(item.folder_id)?.name ?? "?")
+                  ? renderCompletedTasks(datedCompletedItems, contextLabelFor)
                   : isMyDaySelected
-                    ? renderCompletedTasks(myDayCompletedItems, (item) => folderMap.get(item.folder_id)?.name ?? "?")
+                    ? renderCompletedTasks(myDayCompletedItems, contextLabelFor)
                     : renderCompletedTasks(completedItems)}
               </div>
             </div>

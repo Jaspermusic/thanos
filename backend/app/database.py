@@ -132,26 +132,6 @@ async def _backfill_new_column(conn: AsyncConnection, table_name: str, column_na
     apart from "something deliberately cleared this value", and would keep
     resurrecting a value the application just reset.
     """
-    if (table_name, column_name) == ("execution_logs", "finished_at"):
-        # Every row that exists at the moment this column is added is, by
-        # definition, a completed run: migrations run during startup, before
-        # anything can be executing. Leaving them NULL would mean "still
-        # running" forever, which would hide the entire run history from the
-        # admin usage report and make the retention job skip it.
-        #
-        # The finish time was never recorded, so reconstruct it from the two
-        # things that were. `duration_s` is a float; SQLite's `datetime()`
-        # takes whole seconds, and sub-second precision on a historical
-        # record is not worth a more elaborate expression.
-        await conn.execute(
-            text(
-                "UPDATE execution_logs "
-                "SET finished_at = datetime(started_at, '+' || CAST(COALESCE(duration_s, 0) AS INTEGER) || ' seconds') "
-                "WHERE finished_at IS NULL"
-            )
-        )
-        return
-
     if (table_name, column_name) == ("cloud_backup_state", "claimed_uri"):
         # A deployment that has already pushed successfully plainly owns its
         # destination, and must not be locked out of its own bucket by the
@@ -282,20 +262,6 @@ async def _migrate_todo_folder_tree_schema(conn: AsyncConnection) -> None:
     await conn.execute(text("UPDATE todo_folders SET parent_id = NULL WHERE parent_id IS NOT NULL"))
 
 
-async def _migrate_script_schedules_table(conn: AsyncConnection) -> None:
-    if not settings.database_url.startswith("sqlite"):
-        return
-
-    table_sql = await conn.scalar(text("SELECT sql FROM sqlite_master WHERE type='table' AND name='script_schedules'"))
-    if not table_sql:
-        return
-
-    await conn.execute(
-        text("CREATE INDEX IF NOT EXISTS ix_script_schedules_script_name ON script_schedules (script_name)")
-    )
-    await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_script_schedules_enabled ON script_schedules (enabled)"))
-
-
 async def _migrate_task_positions(conn: AsyncConnection) -> None:
     if not settings.database_url.startswith("sqlite"):
         return
@@ -337,8 +303,7 @@ async def _migrate_missing_indexes(conn: AsyncConnection) -> None:
     it never retrofits an index onto a column of a table that already
     exists. These were all added after their tables were already live on
     real installs (audit log filtering/ordering, the releases->tasks and
-    apps->releases joins, script execution history lookups, and the team
-    notes lookup), so they need an explicit backfill here. All are cheap, additive, and idempotent
+    apps->releases joins, and the team notes lookup), so they need an explicit backfill here. All are cheap, additive, and idempotent
     (`IF NOT EXISTS`) - safe to run on every startup."""
     if not settings.database_url.startswith("sqlite"):
         return
@@ -349,9 +314,6 @@ async def _migrate_missing_indexes(conn: AsyncConnection) -> None:
         ("ix_audit_log_target", "audit_log", "target"),
         ("ix_releases_app_id", "releases", "app_id"),
         ("ix_tasks_release_id", "tasks", "release_id"),
-        ("ix_execution_logs_script_id", "execution_logs", "script_id"),
-        ("ix_execution_logs_script_name", "execution_logs", "script_name"),
-        ("ix_execution_logs_started_at", "execution_logs", "started_at"),
         ("ix_notes_team_id", "notes", "team_id"),
         ("ix_notes_user_id", "notes", "user_id"),
         ("ix_todo_folders_user_id", "todo_folders", "user_id"),
@@ -397,21 +359,6 @@ async def _migrate_missing_indexes(conn: AsyncConnection) -> None:
                 'CREATE INDEX IF NOT EXISTS "ix_occurrence_overrides_recurring_task_id"'
                 ' ON "occurrence_overrides" ("recurring_task_id")'
             )
-        )
-
-    # `ScriptParam.script_id` is the FK used by `selectinload(ScriptEntry.params)` on every
-    # script list/detail endpoint. Without an index, loading params for N scripts is N seq-scans.
-    if await conn.scalar(text("SELECT sql FROM sqlite_master WHERE type='table' AND name='script_params'")):
-        await conn.execute(
-            text('CREATE INDEX IF NOT EXISTS "ix_script_params_script_id" ON "script_params" ("script_id")')
-        )
-
-    # `ExecutionLog.task_ref` is filtered when looking up runs attached to a task
-    # (`WHERE task_ref = :ref ORDER BY started_at DESC`). Without this, every such query
-    # full-scans a table that grows with every script run.
-    if await conn.scalar(text("SELECT sql FROM sqlite_master WHERE type='table' AND name='execution_logs'")):
-        await conn.execute(
-            text('CREATE INDEX IF NOT EXISTS "ix_execution_logs_task_ref" ON "execution_logs" ("task_ref")')
         )
 
     # `TodoItem.folder_id` is declared with `index=True` on the model, so new installs get it
@@ -631,7 +578,6 @@ async def init_db() -> None:
         await _drop_removed_link_tables(conn)
         await _migrate_environment_tags_table(conn)
         await _migrate_task_positions(conn)
-        await _migrate_script_schedules_table(conn)
         await _migrate_apps_unique_constraint(conn)
         await _migrate_releases_unique_constraint(conn)
         await _migrate_team_ownership(conn)

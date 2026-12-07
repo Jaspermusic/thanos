@@ -226,6 +226,7 @@ async def export_team_data(db: AsyncSession, team_id: int) -> dict[str, Any]:
                 "recurring_task_id": r.recurring_task_id,
                 "effective_from": r.effective_from.isoformat(),
                 "interval_weeks": r.interval_weeks,
+                "start_number": r.start_number,
             }
             for r in rules
         ],

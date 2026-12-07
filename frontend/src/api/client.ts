@@ -42,19 +42,3 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
-
-/** Build an absolute ws(s):// URL for a backend WebSocket route, carrying
- * the session token.
- *
- * The browser's WebSocket API has no way to set an Authorization header,
- * so the token travels as a query parameter - the standard workaround.
- * It is not logged anywhere on the way (the backend's request log covers
- * HTTP only) and rides the same TLS connection as every other request. */
-export function wsUrl(path: string): string {
-  const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  const host = window.location.host;
-  const token = useAuthStore.getState().token;
-  const separator = path.includes("?") ? "&" : "?";
-  const auth = token ? `${separator}token=${encodeURIComponent(token)}` : "";
-  return `${proto}://${host}${path}${auth}`;
-}

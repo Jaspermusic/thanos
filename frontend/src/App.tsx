@@ -6,7 +6,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import AppLayout from "./layout/AppLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
-import { useUiPreferencesStore } from "./store/uiPreferencesStore";
+import { isLandingPage, useUiPreferencesStore } from "./store/uiPreferencesStore";
 import { useDeploymentConfig, type Feature } from "./hooks/useDeploymentConfig";
 
 // Every other page is code-split into its own lazily-loaded chunk instead
@@ -24,7 +24,6 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Freezes = lazy(() => import("./pages/Freezes"));
 const Notes = lazy(() => import("./pages/Notes"));
 const Recurring = lazy(() => import("./pages/Recurring"));
-const Runner = lazy(() => import("./pages/Runner"));
 const Settings = lazy(() => import("./pages/Settings"));
 const TodoList = lazy(() => import("./pages/TodoList"));
 const Users = lazy(() => import("./pages/Users"));
@@ -58,7 +57,7 @@ const queryClient = new QueryClient({
  * route that's still reachable at "/" for anyone who wants it back. */
 function HomeRedirect() {
   const landingPage = useUiPreferencesStore((s) => s.landingPage);
-  if (landingPage !== "/") return <Navigate to={landingPage} replace />;
+  if (landingPage !== "/" && isLandingPage(landingPage)) return <Navigate to={landingPage} replace />;
   return <Dashboard />;
 }
 
@@ -105,12 +104,12 @@ function App() {
                   <Route path="/calendar" element={<CalendarPage />} />
                   <Route path="/freezes" element={<FeatureGate feature="freezes"><Freezes /></FeatureGate>} />
                   <Route path="/recurring" element={<FeatureGate feature="release_trains"><Recurring /></FeatureGate>} />
-                  <Route path="/runner" element={<FeatureGate feature="runner"><Runner /></FeatureGate>} />
-                  {/* Backward compat: old bookmarks / stored landing page.
-                      Scripts (the built-in registry) was decommissioned in
-                      favour of Runner, which is strictly more capable. */}
-                  <Route path="/repo-scripts" element={<Navigate to="/runner" replace />} />
-                  <Route path="/scripts" element={<Navigate to="/runner" replace />} />
+                  {/* Backward compat: Runner (and the older Scripts / Repo
+                      Scripts pages) were removed; old bookmarks land on the
+                      Dashboard instead of a 404. */}
+                  <Route path="/runner" element={<Navigate to="/" replace />} />
+                  <Route path="/repo-scripts" element={<Navigate to="/" replace />} />
+                  <Route path="/scripts" element={<Navigate to="/" replace />} />
                   <Route path="/todo" element={<FeatureGate feature="todo"><TodoList /></FeatureGate>} />
                   <Route path="/notes" element={<FeatureGate feature="notes"><Notes /></FeatureGate>} />
                   <Route path="/settings" element={<Settings />} />

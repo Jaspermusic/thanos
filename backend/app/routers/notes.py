@@ -222,9 +222,7 @@ async def reorder_notes(
         # still orders un-dragged notes. An explicit value in `values()`
         # takes precedence over `onupdate`, so the stamp is preserved.
         await db.execute(
-            update(Note)
-            .where(Note.id == entry.note_id)
-            .values(position=entry.position, updated_at=note.updated_at)
+            update(Note).where(Note.id == entry.note_id).values(position=entry.position, updated_at=note.updated_at)
         )
 
     await db.commit()

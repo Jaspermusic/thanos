@@ -36,10 +36,8 @@ from app.routers import (
     cloud,
     environment_tags,
     freezes,
-    git,
     notes,
     recurring,
-    scripts,
     system,
     tasks,
     teams,
@@ -57,7 +55,6 @@ from app.seed import (
     sync_local_admin_password,
 )
 from app.services import app_settings
-from app.services.repo_run_service import reconcile_interrupted_runs
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.services.snow_sync import sync_freeze_calendar
 
@@ -94,8 +91,8 @@ _formatter = logging.Formatter("%(message)s")
 # modules call `structlog.get_logger()` with no name, which under
 # structlog's stdlib LoggerFactory resolves to a per-module logger
 # ("app.services.scheduler" and friends). Those propagate to root, so
-# attaching the handlers here is what makes audit, backup, scheduler and
-# script-runner output actually land in the log. Attaching them to a
+# attaching the handlers here is what makes audit, backup and scheduler
+# output actually land in the log. Attaching them to a
 # "thanos" logger instead silently dropped every one of those records:
 # root had no handler, so logging's lastResort swallowed them at INFO.
 _root_logger = logging.getLogger()
@@ -250,14 +247,6 @@ async def lifespan(app: FastAPI):
                 await sync_freeze_calendar(db)
             except Exception as exc:  # noqa: BLE001 - defensive, must not block startup
                 log.error("freeze_sync.startup_failed", error=str(exc))
-    # Runs are recorded from the moment they start, so anything left
-    # unfinished belongs to a previous life of this process and will never
-    # complete. Close those out before the scheduler can start new ones.
-    try:
-        await reconcile_interrupted_runs()
-    except Exception as exc:  # noqa: BLE001 - tidying history must not block startup
-        log.error("repo_run.reconcile_failed", error=str(exc))
-
     await start_scheduler()
     log.info("thanos.startup", environment=settings.environment)
     yield
@@ -323,8 +312,6 @@ app.include_router(teams.router)
 app.include_router(tasks.router)
 app.include_router(recurring.router)
 app.include_router(environment_tags.router)
-app.include_router(scripts.router)
-app.include_router(git.router)
 app.include_router(calendar.router)
 app.include_router(freezes.router)
 app.include_router(app_settings_router.router)
@@ -484,7 +471,7 @@ if settings.frontend_dist_dir.is_dir():
 
         # Serve real static files (favicon, manifest, etc.) if they exist at
         # this path; otherwise fall back to index.html so client-side routes
-        # like /calendar or /runner resolve correctly on a hard refresh or
+        # like /calendar or /todo resolve correctly on a hard refresh or
         # direct link. This route is registered LAST, after every API
         # router, so it only ever catches paths no other route matched -
         # /api/*, /health, /metrics, /docs, /openapi.json all take priority.

@@ -7,7 +7,6 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "apscheduler>=3.11.3",
     "bcrypt>=5.0.0",
-    "cryptography>=43.0.0",
     "fastapi>=0.139.2",
     "httpx>=0.28.1",
     "prometheus-client>=0.25.0",
@@ -18,7 +17,6 @@ dependencies = [
     "sqlalchemy>=2.0",
     "structlog>=26.1.0",
     "uvicorn[standard]>=0.51.0",
-    "websockets>=16.1.1",
 ]
 
 [dependency-groups]

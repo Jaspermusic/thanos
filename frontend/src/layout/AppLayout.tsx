@@ -27,7 +27,6 @@ const RELEASE_OPS_NAV: NavEntry[] = [
   { to: "/calendar/config", label: "Config", icon: "⚙", minRole: "operator" },
   { to: "/freezes", label: "Freezes", icon: "❄", minRole: "viewer", feature: "freezes" },
   { to: "/recurring", label: "Release Trains", icon: "↻", minRole: "viewer", feature: "release_trains" },
-  { to: "/runner", label: "Runner", icon: "⎔", minRole: "viewer", feature: "runner" },
 ];
 
 const BOTTOM_NAV: NavEntry[] = [

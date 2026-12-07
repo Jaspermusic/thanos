@@ -46,6 +46,11 @@ class RecurrenceRule(Base):
     recurring_task_id: Mapped[int] = mapped_column(ForeignKey("recurring_tasks.id"), index=True)
     effective_from: Mapped[date] = mapped_column(Date)
     interval_weeks: Mapped[int] = mapped_column(Integer, default=2)
+    start_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """Optional number restart: the first occurrence on/after
+    `effective_from` takes this number, and the sequence continues +1 from
+    there. Release trains reset yearly (R26.26 -> R27.01, R27.12 -> R28.00),
+    which a pure +1 sequence can't express. NULL = keep counting."""
 
     recurring_task: Mapped["RecurringTask"] = relationship(back_populates="rules")
 

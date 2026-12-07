@@ -1,14 +1,11 @@
 import { useState } from "react";
 import clsx from "clsx";
-import { formatDistanceToNow } from "date-fns";
 import toast from "react-hot-toast";
 import { useChangeOwnPassword, useTeams } from "../api/hooks";
-import { useGitCredentials, useUpsertGitCredential, useDeleteGitCredential } from "../api/gitHooks";
 import MyDataPanel from "../components/MyDataPanel";
 import AppSettingsPanel from "../components/AppSettingsPanel";
 import { useAuthStore } from "../store/authStore";
 import { getErrorMessage } from "../utils/errorMessage";
-import { parseServerDate } from "../utils/serverDate";
 import { THEMES, useThemeStore } from "../store/themeStore";
 import { useBranding, useFeature, useIsLocalMode } from "../hooks/useDeploymentConfig";
 import { useTimezoneStore } from "../store/timezoneStore";
@@ -348,159 +345,6 @@ function ChangePassword() {
   );
 }
 
-function GitCredentials() {
-  const { data: credentials = [], isLoading } = useGitCredentials();
-  const upsert = useUpsertGitCredential();
-  const remove = useDeleteGitCredential();
-
-  const [adding, setAdding] = useState(false);
-  const [replacingHost, setReplacingHost] = useState<string | null>(null);
-  const [form, setForm] = useState({ token: "", host: "github.com", label: "" });
-
-  function resetForm() {
-    setForm({ token: "", host: "github.com", label: "" });
-    setAdding(false);
-    setReplacingHost(null);
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.token.trim()) {
-      toast.error("Token is required");
-      return;
-    }
-    try {
-      const host = replacingHost ?? (form.host.trim() || "github.com");
-      await upsert.mutateAsync({
-        token: form.token,
-        host,
-        label: form.label.trim() || undefined,
-      });
-      toast.success(replacingHost ? "Token replaced" : "Token saved");
-      resetForm();
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to save token"));
-    }
-  }
-
-  async function handleDelete(host: string) {
-    if (!window.confirm(`Remove the token for ${host}? Runner scripts that need it will stop working.`)) return;
-    try {
-      await remove.mutateAsync(host);
-      toast.success("Token removed");
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to remove token"));
-    }
-  }
-
-  function fmtTs(value: string | null, fallback: string) {
-    if (!value) return fallback;
-    return formatDistanceToNow(parseServerDate(value), { addSuffix: true });
-  }
-
-  return (
-    <div className="space-y-3">
-      <p className="text-xs text-thanos-text-dim">
-        Personal access tokens let Runner scripts clone private repositories on your behalf. Your token is stored
-        encrypted on the server and is <strong className="text-thanos-text">never shown again</strong> to anyone,
-        including admins.
-      </p>
-
-      {isLoading && <p className="text-xs text-thanos-text-dim">Loading…</p>}
-
-      {credentials.map((cred) => (
-        <div key={cred.host} className="flex items-center justify-between gap-3 rounded-lg border border-thanos-border bg-thanos-panel-light px-4 py-3">
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex items-center gap-2 text-sm text-thanos-text">
-              <span className="font-medium">{cred.host}</span>
-              {cred.label && <span className="text-thanos-text-dim">({cred.label})</span>}
-              {cred.configured && (
-                <span className="rounded bg-thanos-green/15 px-1.5 py-0.5 text-[10px] text-thanos-green">
-                  Configured ✓ ····{cred.hint}
-                </span>
-              )}
-            </div>
-            <div className="text-[11px] text-thanos-text-dim">
-              Added {fmtTs(cred.created_at, "—")}
-              {" · "}Last used {fmtTs(cred.last_used_at, "never")}
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => { setReplacingHost(cred.host); setAdding(true); setForm({ token: "", host: cred.host, label: cred.label }); }}
-              className="thanos-btn thanos-btn-sm"
-            >
-              Replace
-            </button>
-            <button
-              onClick={() => void handleDelete(cred.host)}
-              disabled={remove.isPending}
-              className="thanos-btn thanos-btn-sm thanos-btn-danger"
-            >
-              Delete
-            </button>
-          </div>
-        </div>
-      ))}
-
-      {!adding && (
-        <button onClick={() => { resetForm(); setAdding(true); }} className="thanos-btn thanos-btn-sm thanos-btn-primary">
-          + Add token
-        </button>
-      )}
-
-      {adding && (
-        <form onSubmit={submit} className="space-y-3 rounded-lg border border-thanos-border bg-thanos-panel-light p-4">
-          <div className="text-xs font-medium text-thanos-text">
-            {replacingHost ? `Replace token for ${replacingHost}` : "Add a new GitHub Personal Access Token"}
-          </div>
-          {!replacingHost && (
-            <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs text-thanos-text-dim">
-                Host
-                <input
-                  value={form.host}
-                  onChange={(e) => setForm((f) => ({ ...f, host: e.target.value }))}
-                  placeholder="github.com"
-                  className="thanos-input mt-1"
-                />
-              </label>
-              <label className="text-xs text-thanos-text-dim">
-                Label (optional)
-                <input
-                  value={form.label}
-                  onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
-                  placeholder="e.g. work PAT"
-                  className="thanos-input mt-1"
-                />
-              </label>
-            </div>
-          )}
-          <label className="block text-xs text-thanos-text-dim">
-            Token
-            <input
-              type="password"
-              value={form.token}
-              onChange={(e) => setForm((f) => ({ ...f, token: e.target.value }))}
-              placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-              className="thanos-input mt-1"
-              autoComplete="off"
-            />
-          </label>
-          <div className="flex gap-2">
-            <button type="submit" disabled={upsert.isPending} className="thanos-btn thanos-btn-sm thanos-btn-primary">
-              {upsert.isPending ? "Saving…" : "Save"}
-            </button>
-            <button type="button" onClick={resetForm} className="thanos-btn thanos-btn-sm">
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
-  );
-}
-
 export default function Settings() {
   const isLocal = useIsLocalMode();
   const branding = useBranding();
@@ -547,29 +391,6 @@ export default function Settings() {
         </SectionCard>
       )}
 
-      <SectionCard
-        title="GitHub tokens"
-        description="Personal access tokens for Runner — used to clone private repositories."
-      >
-        <GitCredentials />
-      </SectionCard>
-
-      <SectionCard
-        title="Runner secrets"
-        description="Environment-variable secrets for Runner scripts — manage them on the Runner page."
-      >
-        <p className="text-xs text-thanos-text-dim">
-          Runner secrets (API keys, deploy tokens, etc.) live alongside your scripts.{" "}
-          <a href="/runner" className="text-thanos-arc hover:underline">Open Runner → Secrets tab</a> to add or
-          manage them.
-        </p>
-        <p className="mt-2 text-xs text-thanos-text-dim">
-          The name you give a secret is the environment variable name: <code className="text-thanos-arc">API_TOKEN</code>{" "}
-          becomes <code className="text-thanos-arc">$API_TOKEN</code> inside your shell script and in anything it
-          runs. Values are encrypted, redacted from every run log, and visible only to you — admins included.
-        </p>
-      </SectionCard>
-
       {isAdmin && (
         <SectionCard
           title="Application settings"
@@ -586,7 +407,7 @@ export default function Settings() {
         <div className="space-y-2 text-xs text-thanos-text-dim">
           <p>
             {branding.name} is the {branding.tagline ? branding.tagline.toLowerCase() : "release operations"}{" "}
-            console for our applications - calendar, release trains, freeze windows, runner, notes and to-dos in
+            console for our applications - calendar, release trains, freeze windows, notes and to-dos in
             one place.
           </p>
           {branding.supportEmail && (

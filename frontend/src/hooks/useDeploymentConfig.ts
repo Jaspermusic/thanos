@@ -16,7 +16,6 @@ export interface UiConfig {
   calendar_days_ahead: number;
   freezes_days_back: number;
   freezes_days_ahead: number;
-  runner_history_limit: number;
 }
 
 export interface DeploymentConfig {
@@ -41,7 +40,6 @@ export const UI_CONFIG_FALLBACK: UiConfig = {
   calendar_days_ahead: 120,
   freezes_days_back: 365,
   freezes_days_ahead: 365,
-  runner_history_limit: 20,
 };
 
 /**
@@ -59,7 +57,6 @@ export type Feature =
   | "audit_log"
   | "sharing"
   | "freezes"
-  | "runner"
   | "notes"
   | "todo"
   | "release_trains";

@@ -195,3 +195,36 @@ def test_override_reschedule_outside_original_range_is_still_found():
     assert date(2026, 1, 20) in dates
     # the rescheduled slot's original date (2026-01-01) must not appear
     assert date(2026, 1, 1) not in dates
+
+
+def test_rule_start_number_restarts_numbering_yearly():
+    # Mirrors the release calendar: 4-week train R26.12 -> R27.00, then R27.12 -> R28.00.
+    rt = _rt(
+        title_template="SCC R{n:02d}",
+        start_number=9,
+        rules=[
+            RecurrenceRule(effective_from=date(2026, 7, 31), interval_weeks=4),
+            RecurrenceRule(effective_from=date(2026, 11, 20), interval_weeks=4, start_number=0),
+            RecurrenceRule(effective_from=date(2027, 11, 19), interval_weeks=4, start_number=0),
+        ],
+    )
+    titles = {o.occurrence_date: o.title for o in generate_occurrences(rt, date(2026, 7, 1), date(2027, 12, 31))}
+    assert titles[date(2026, 7, 31)] == "SCC R09"
+    assert titles[date(2026, 10, 23)] == "SCC R12"
+    assert titles[date(2026, 11, 20)] == "SCC R00"
+    assert titles[date(2026, 12, 18)] == "SCC R01"
+    assert titles[date(2027, 10, 22)] == "SCC R12"
+    assert titles[date(2027, 11, 19)] == "SCC R00"
+
+
+def test_rule_start_number_survives_fast_forward_from_old_start():
+    # A range far after the restart must still count from the restart, not from start_number.
+    rt = _rt(
+        start_number=14,
+        rules=[
+            RecurrenceRule(effective_from=date(2020, 1, 6), interval_weeks=2),
+            RecurrenceRule(effective_from=date(2021, 1, 4), interval_weeks=2, start_number=1),
+        ],
+    )
+    occs = generate_occurrences(rt, date(2021, 6, 1), date(2021, 6, 30))
+    assert [o.number for o in occs] == [12, 13]

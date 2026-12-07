@@ -97,8 +97,6 @@ export interface Task {
   owner: string;
   cr_number: string;
   notes: string;
-  script_ref: string;
-  script_params: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
@@ -113,8 +111,6 @@ export interface TaskCreate {
   owner?: string;
   cr_number?: string;
   notes?: string;
-  script_ref?: string;
-  script_params?: Record<string, unknown>;
 }
 
 export interface TaskUpdate {
@@ -126,8 +122,6 @@ export interface TaskUpdate {
   owner?: string;
   cr_number?: string;
   notes?: string;
-  script_ref?: string;
-  script_params?: Record<string, unknown>;
 }
 
 export interface TaskReorderItem {
@@ -139,6 +133,7 @@ export interface RecurrenceRule {
   id?: number;
   effective_from: string;
   interval_weeks: number;
+  start_number?: number | null;
 }
 
 export interface RecurringTask {
@@ -150,8 +145,6 @@ export interface RecurringTask {
   start_number: number;
   environment: Environment;
   owner: string;
-  script_ref: string;
-  script_params: Record<string, unknown>;
   end_date: string | null;
   rules: RecurrenceRule[];
 }
@@ -163,8 +156,6 @@ export interface RecurringTaskCreate {
   title_template?: string;
   start_number?: number;
   environment?: Environment;
-  script_ref?: string;
-  script_params?: Record<string, unknown>;
   end_date?: string | null;
   first_rule: RecurrenceRule;
 }
@@ -175,8 +166,6 @@ export interface RecurringTaskUpdate {
   start_number?: number;
   environment?: Environment;
   owner?: string;
-  script_ref?: string;
-  script_params?: Record<string, unknown>;
   end_date?: string | null;
 }
 
@@ -205,8 +194,6 @@ export interface Occurrence {
   owner: string;
   notes: string;
   cr_number: string;
-  script_ref: string;
-  script_params: Record<string, unknown>;
   /** Struck through rather than removed - a skipped occurrence still holds
    * its slot in the cadence and can be un-skipped. */
   skipped: boolean;
@@ -225,8 +212,6 @@ export interface CalendarEntry {
   notes: string;
   cr_number: string;
   ref: string;
-  script_ref: string;
-  script_params: Record<string, unknown>;
   position: number | null;
   rescheduled: boolean;
   is_skipped: boolean;

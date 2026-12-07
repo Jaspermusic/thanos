@@ -4,12 +4,12 @@ import { applyTheme, useThemeStore } from "../store/themeStore";
 import { DEFAULT_ZONES, type TimezoneEntry, useTimezoneStore } from "../store/timezoneStore";
 import {
   CALENDAR_VIEW_OPTIONS,
-  LANDING_PAGE_OPTIONS,
   type CalendarDefaultView,
   type ClockFormat,
   type Density,
   type LandingPage,
   applyDensity,
+  isLandingPage,
   useUiPreferencesStore,
 } from "../store/uiPreferencesStore";
 import { type ServerPreferences, useSavePreferences, useServerPreferences } from "../api/preferencesHooks";
@@ -77,7 +77,6 @@ const DEFAULTS = {
 // copy silently drifts (it still offered the decommissioned /scripts and
 // was missing /freezes and /recurring), and the symptom is a valid saved
 // preference being rejected and reset to the default.
-const LANDING_PAGES: LandingPage[] = LANDING_PAGE_OPTIONS.map((option) => option.value);
 const CALENDAR_VIEWS: CalendarDefaultView[] = CALENDAR_VIEW_OPTIONS.map((option) => option.value);
 
 /** Snapshot of every synced setting, in the shape the API speaks. */
@@ -136,16 +135,10 @@ function applyServerPreferences(prefs: ServerPreferences): void {
   const view = prefs.calendar_default_view as CalendarDefaultView | null | undefined;
   ui.setCalendarDefaultView(view && CALENDAR_VIEWS.includes(view) ? view : DEFAULTS.calendar_default_view);
 
-  const landing = prefs.landing_page as LandingPage | null | undefined;
-  // Migrate stored values that point at pages which no longer exist: the
-  // page was renamed /repo-scripts -> /runner, and the separate Scripts
-  // page was decommissioned in favour of Runner.
-  const DEAD_LANDING_PAGES: Record<string, LandingPage> = {
-    "/repo-scripts": "/runner",
-    "/scripts": "/runner",
-  };
-  const resolvedLanding = (landing && DEAD_LANDING_PAGES[landing]) ?? landing;
-  ui.setLandingPage(resolvedLanding && LANDING_PAGES.includes(resolvedLanding) ? resolvedLanding : DEFAULTS.landing_page);
+  // Stored values pointing at removed pages (Scripts, Repo Scripts, Runner)
+  // fall back to the default landing page.
+  const landing = prefs.landing_page;
+  ui.setLandingPage(isLandingPage(landing) ? landing : DEFAULTS.landing_page);
 
   ui.setDefaultTeamId(prefs.default_team_id ?? DEFAULTS.default_team_id);
 }

@@ -573,9 +573,7 @@ async def test_new_item_lands_at_the_end_of_my_day(client: AsyncClient, admin_to
     folder = (await client.post("/api/todo/folders", json={"name": "Ordering"}, headers=headers)).json()
 
     async def add(title: str) -> dict:
-        resp = await client.post(
-            "/api/todo/items", json={"folder_id": folder["id"], "title": title}, headers=headers
-        )
+        resp = await client.post("/api/todo/items", json={"folder_id": folder["id"], "title": title}, headers=headers)
         assert resp.status_code == 201
         return resp.json()
 
@@ -598,9 +596,7 @@ async def test_new_item_appends_after_a_manual_my_day_reorder(client: AsyncClien
     for title in ("a", "b", "c"):
         made.append(
             (
-                await client.post(
-                    "/api/todo/items", json={"folder_id": folder["id"], "title": title}, headers=headers
-                )
+                await client.post("/api/todo/items", json={"folder_id": folder["id"], "title": title}, headers=headers)
             ).json()
         )
 

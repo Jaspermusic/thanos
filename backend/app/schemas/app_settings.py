@@ -24,7 +24,10 @@ authoritative and the env var is only a fallback.
 `extra="forbid"` is deliberate: the Settings page offers a raw JSON
 editor, and silently swallowing a typo'd key would mean a setting that
 appears saved but does nothing. Rejecting unknown keys turns that into an
-immediate, obvious error instead.
+immediate, obvious error instead. That strictness applies to *writes*
+only: a stored row may still carry keys (or feature names) from a setting
+that has since been removed, and `services/app_settings.py` strips those
+on load rather than letting them invalidate the whole row.
 """
 
 from __future__ import annotations
@@ -132,12 +135,6 @@ class AppSettings(BaseModel):
     # Retention (days). The nightly maintenance jobs read these.
     # ---------------------------------------------------------------
     audit_retention_days: int = Field(default_factory=lambda: settings.audit_retention_days, ge=1, le=3650)
-    execution_log_retention_days: int = Field(
-        default_factory=lambda: settings.execution_log_retention_days, ge=1, le=3650
-    )
-    repo_run_log_retention_days: int = Field(
-        default_factory=lambda: settings.repo_run_log_retention_days, ge=1, le=3650
-    )
 
     # ---------------------------------------------------------------
     # Scheduler cadences. Hour/minute are UTC.
@@ -148,29 +145,11 @@ class AppSettings(BaseModel):
         default=3,
         ge=0,
         le=23,
-        description=(
-            "Hour the nightly cleanup/retention sweeps run. Each individual "
-            "job keeps its own fixed minute offset within this hour so they "
-            "never contend for the database at the same instant."
-        ),
+        description="Hour the nightly audit-log retention sweep runs.",
     )
     db_backup_hour_utc: int = Field(default=2, ge=0, le=23)
     db_backup_minute_utc: int = Field(default=30, ge=0, le=59)
-    sandbox_cleanup_interval_hours: int = Field(default=6, ge=1, le=168)
     user_sync_interval_hours: int = Field(default=3, ge=1, le=168)
-
-    # ---------------------------------------------------------------
-    # Execution limits
-    # ---------------------------------------------------------------
-    script_timeout_seconds: int = Field(default_factory=lambda: settings.script_timeout_seconds, ge=1, le=86_400)
-    script_max_concurrent_runs: int = Field(default_factory=lambda: settings.script_max_concurrent_runs, ge=1, le=100)
-    repo_run_artifact_max_total_mb: int = Field(
-        default_factory=lambda: settings.repo_run_artifact_max_total_mb, ge=1, le=10_240
-    )
-    repo_run_artifact_max_files: int = Field(
-        default_factory=lambda: settings.repo_run_artifact_max_files, ge=1, le=10_000
-    )
-    user_secret_max_per_user: int = Field(default_factory=lambda: settings.user_secret_max_per_user, ge=1, le=10_000)
 
     # ---------------------------------------------------------------
     # Frontend behaviour. Served to the browser via /api/system/config so
@@ -184,7 +163,6 @@ class AppSettings(BaseModel):
     ui_calendar_days_ahead: int = Field(default=120, ge=1, le=3650)
     ui_freezes_days_back: int = Field(default=365, ge=1, le=3650)
     ui_freezes_days_ahead: int = Field(default=365, ge=1, le=3650)
-    ui_runner_history_limit: int = Field(default=20, ge=1, le=500)
 
 
 def default_settings() -> AppSettings:

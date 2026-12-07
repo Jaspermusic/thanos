@@ -45,8 +45,8 @@ class Feature(StrEnum):
     """Capabilities that differ between deployment modes.
 
     Anything NOT listed here is unconditionally available - the vast
-    majority of Thanos (calendar, release trains, to-dos, notes, script
-    registry, runner, freezes, settings) is identical in both modes.
+    majority of Thanos (calendar, release trains, to-dos, notes, freezes,
+    settings) is identical in both modes.
     """
 
     user_management = "user_management"
@@ -65,8 +65,7 @@ class Feature(StrEnum):
     several people; with a single account it only ever names you."""
 
     sharing = "sharing"
-    """Sharing notes and runner secrets with a team. Needs someone to share
-    *with*."""
+    """Sharing notes with a team. Needs someone to share *with*."""
 
     # --- Optional sections, on by default in both modes ---
     #
@@ -82,9 +81,6 @@ class Feature(StrEnum):
     """The Freezes page, the /api/freezes endpoints, and the daily
     ServiceNow change-freeze sync (plus the freeze overlays on the calendar
     and dashboard). Turning this off stops Thanos contacting SNOW at all."""
-
-    runner = "runner"
-    """The Runner: git-backed shell jobs, their schedules and secrets."""
 
     notes = "notes"
     """The Notes page and its API."""

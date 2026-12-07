@@ -158,3 +158,35 @@ async def test_freeze_environment_list_drives_classification(client, admin_token
 
     assert "cert" not in snow_sync._classify_environments("Sabre CERT Environment Freeze")
     assert "prod" in snow_sync._classify_environments("Sabre PROD Environment Freeze")
+
+
+async def test_stored_retired_keys_are_ignored_on_load(client, admin_token):
+    """A row written before the Runner was removed still carries its knobs
+    and the `runner` feature switch. Loading it must drop just those, not
+    discard the whole row (and every still-valid customisation with it)."""
+    from app.database import SessionLocal
+    from app.models.app_setting import SINGLETON_ID, AppSetting
+    from app.services import app_settings
+
+    legacy = {
+        "app_name": "Jarvis",
+        "repo_run_log_retention_days": 7,
+        "ui_runner_history_limit": 50,
+        "features": {"runner": False, "notes": False},
+    }
+    async with SessionLocal() as db:
+        row = await db.get(AppSetting, SINGLETON_ID)
+        if row is None:
+            db.add(AppSetting(id=SINGLETON_ID, data=legacy, updated_by="test"))
+        else:
+            row.data = legacy
+        await db.commit()
+        loaded = await app_settings.load(db)
+
+    assert loaded.app_name == "Jarvis"
+    assert loaded.features == {"notes": False}
+    assert app_settings.stored_overrides() == {"app_name": "Jarvis", "features": {"notes": False}}
+
+    # The next save merges onto the cleaned row and must validate.
+    resp = await client.patch("/api/settings", json={"app_tagline": "Ops"}, headers=_auth(admin_token))
+    assert resp.status_code == 200, resp.text

@@ -2,12 +2,6 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
-  useRunnerOverview,
-  useDeleteRunnerLogs,
-  useDeleteUserRunnerLogs,
-  usePurgeSandboxes,
-} from "../api/gitHooks";
-import {
   useBackups,
   useCreateBackup,
   useDeleteBackup,
@@ -466,255 +460,6 @@ function DataManagementPanel() {
   );
 }
 
-function RunnerAdminPanel() {
-  const { data: overview, isLoading } = useRunnerOverview();
-  const deleteLogs = useDeleteRunnerLogs();
-  const deleteUserLogs = useDeleteUserRunnerLogs();
-  const purgeSandboxes = usePurgeSandboxes();
-  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
-  const [logDays, setLogDays] = useState(7);
-  const [purgeHours, setPurgeHours] = useState(6);
-
-  if (isLoading) return <p className="text-sm text-thanos-text-dim">Loading…</p>;
-  if (!overview) return null;
-
-  const { counts, totals, storage, per_user, top_scripts_30d } = overview;
-  const successRate = totals.total_runs > 0 ? ((totals.success_count / totals.total_runs) * 100).toFixed(1) : "—";
-
-  async function handleDeleteLogs(days: number) {
-    if (days === 0) {
-      setConfirmDeleteAll(true);
-      return;
-    }
-    try {
-      const res = await deleteLogs.mutateAsync(days);
-      toast.success(`Deleted ${res.rows_deleted} log rows (${formatBytes(res.bytes_freed)} freed)`);
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to delete logs"));
-    }
-  }
-
-  async function handleConfirmDeleteAll() {
-    try {
-      const res = await deleteLogs.mutateAsync(0);
-      toast.success(`Deleted ALL ${res.rows_deleted} runner log rows (${formatBytes(res.bytes_freed)} freed)`);
-      setConfirmDeleteAll(false);
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to delete logs"));
-    }
-  }
-
-  async function handleDeleteUserLogs(userId: number, username: string) {
-    if (!window.confirm(`Delete all runner logs for ${username}?`)) return;
-    try {
-      const res = await deleteUserLogs.mutateAsync(userId);
-      toast.success(`Deleted ${res.rows_deleted} log rows for ${username}`);
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to delete user logs"));
-    }
-  }
-
-  async function handlePurgeSandboxes() {
-    if (!window.confirm(`Purge sandboxes older than ${purgeHours} hours?`)) return;
-    try {
-      const res = await purgeSandboxes.mutateAsync(purgeHours);
-      toast.success(`Removed ${res.sandboxes_removed} sandbox(es)`);
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to purge sandboxes"));
-    }
-  }
-
-  const sortedUsers = [...per_user].sort((a, b) => b.runs_30d - a.runs_30d);
-
-  return (
-    <div className="space-y-5">
-      {/* Totals */}
-      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Total runs</dt>
-          <dd className="text-thanos-text">{totals.total_runs}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Last 24h / 7d / 30d</dt>
-          <dd className="text-thanos-text">{totals.runs_24h} / {totals.runs_7d} / {totals.runs_30d}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Success rate</dt>
-          <dd className="text-thanos-text">{successRate}%</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Avg duration</dt>
-          <dd className="text-thanos-text">{totals.avg_duration_s.toFixed(1)}s</dd>
-        </div>
-      </dl>
-
-      {/* Counts */}
-      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Repos</dt>
-          <dd className="text-thanos-text">{counts.repos}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Scripts</dt>
-          <dd className="text-thanos-text">{counts.scripts}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Active schedules</dt>
-          <dd className="text-thanos-text">{counts.enabled_schedules}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Secrets</dt>
-          <dd className="text-thanos-text">{counts.secrets}</dd>
-        </div>
-      </dl>
-
-      {/* Storage */}
-      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Runner log storage</dt>
-          <dd className="text-thanos-text">{formatBytes(storage.runner_output_bytes)}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Built-in log storage</dt>
-          <dd className="text-thanos-text">{formatBytes(storage.builtin_output_bytes)}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Active sandboxes</dt>
-          <dd className="text-thanos-text">{storage.sandbox_count} ({formatBytes(storage.sandbox_bytes)})</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-thanos-text-dim">Log retention</dt>
-          <dd className="text-thanos-text">{storage.repo_run_log_retention_days} days</dd>
-        </div>
-      </dl>
-
-      {/* Per-user table */}
-      {sortedUsers.length > 0 && (
-        <div>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-thanos-text-dim">Per-user (30d runs)</h3>
-          <div className="thanos-card divide-y divide-thanos-border overflow-hidden">
-            {sortedUsers.map((u, i) => (
-              <div key={u.user_id ?? `unknown-${i}`} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-thanos-text">{u.username || (u.user_id ? `user #${u.user_id}` : "unknown")}</p>
-                  <p className="text-xs text-thanos-text-dim">
-                    {u.runs_30d} runs (30d) · {u.failure_count} failures · {u.total_duration_s.toFixed(1)}s total · {formatBytes(u.output_bytes)}
-                    {u.last_run_at && (
-                      <>
-                        {" · last "}
-                        <RelativeTime iso={u.last_run_at} />
-                      </>
-                    )}
-                  </p>
-                </div>
-                {u.user_id !== null && (
-                  <button
-                    onClick={() => void handleDeleteUserLogs(u.user_id!, u.username || `user #${u.user_id}`)}
-                    disabled={deleteUserLogs.isPending}
-                    className="thanos-btn thanos-btn-sm thanos-btn-danger shrink-0"
-                  >
-                    Clear logs
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Top scripts */}
-      {top_scripts_30d.length > 0 && (
-        <div>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-thanos-text-dim">Top scripts (30d)</h3>
-          <div className="thanos-card divide-y divide-thanos-border overflow-hidden">
-            {top_scripts_30d.map((s) => (
-              <div key={s.repo_script_id} className="flex items-center justify-between px-4 py-2 text-sm">
-                <span className="text-thanos-text">{s.script_name} <span className="text-thanos-text-dim">({s.repo_name})</span></span>
-                <span className="text-xs text-thanos-text-dim">{s.run_count_30d} runs</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Log cleanup */}
-      <div className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-thanos-text-dim">Log cleanup</h3>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs text-thanos-text-dim">
-            Older than (days)
-            <input
-              type="number"
-              value={logDays}
-              onChange={(e) => setLogDays(Number(e.target.value))}
-              min={0}
-              className="thanos-input mt-1 w-24"
-            />
-          </label>
-          <button
-            onClick={() => void handleDeleteLogs(logDays)}
-            disabled={deleteLogs.isPending}
-            className="thanos-btn thanos-btn-sm thanos-btn-danger"
-          >
-            {deleteLogs.isPending ? "Deleting…" : `Delete logs >${logDays}d`}
-          </button>
-          <button
-            onClick={() => void handleDeleteLogs(0)}
-            disabled={deleteLogs.isPending}
-            className="thanos-btn thanos-btn-sm thanos-btn-danger"
-          >
-            Delete ALL logs
-          </button>
-        </div>
-
-        {confirmDeleteAll && (
-          <div className="rounded border border-thanos-red/50 bg-thanos-red/10 p-3 text-sm">
-            <p className="text-thanos-text">
-              This will delete <strong>every</strong> runner log entry. This cannot be undone.
-            </p>
-            <div className="mt-3 flex gap-2">
-              <button
-                onClick={() => void handleConfirmDeleteAll()}
-                disabled={deleteLogs.isPending}
-                className="thanos-btn thanos-btn-danger thanos-btn-sm"
-              >
-                {deleteLogs.isPending ? "Deleting…" : "Yes, delete all runner logs"}
-              </button>
-              <button onClick={() => setConfirmDeleteAll(false)} className="thanos-btn thanos-btn-sm">
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Sandbox purge */}
-      <div className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-thanos-text-dim">Sandbox cleanup</h3>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs text-thanos-text-dim">
-            Older than (hours)
-            <input
-              type="number"
-              value={purgeHours}
-              onChange={(e) => setPurgeHours(Number(e.target.value))}
-              min={0}
-              className="thanos-input mt-1 w-24"
-            />
-          </label>
-          <button
-            onClick={() => void handlePurgeSandboxes()}
-            disabled={purgeSandboxes.isPending}
-            className="thanos-btn thanos-btn-sm"
-          >
-            {purgeSandboxes.isPending ? "Purging…" : "Purge old sandboxes"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function Admin() {
   const userManagement = useFeature("user_management");
   const auditLog = useFeature("audit_log");
@@ -732,7 +477,7 @@ export default function Admin() {
 
       <SectionCard
         title="Backup & restore"
-        description="Snapshots capture the entire database (tasks, teams, users, scripts, audit log - everything) as one file. Restoring always takes one more safety snapshot of the current state first, so a restore can itself always be undone."
+        description="Snapshots capture the entire database (tasks, teams, users, audit log - everything) as one file. Restoring always takes one more safety snapshot of the current state first, so a restore can itself always be undone."
       >
         <BackupRestorePanel />
       </SectionCard>
@@ -750,13 +495,6 @@ export default function Admin() {
 
       <SectionCard title="Diagnostics" description="Storage usage and a full database health check.">
         <DiagnosticsPanel />
-      </SectionCard>
-
-      <SectionCard
-        title="Runner"
-        description="Runner script execution stats, log storage, sandbox cleanup, and per-user breakdowns."
-      >
-        <RunnerAdminPanel />
       </SectionCard>
 
       {userManagement && (
@@ -778,12 +516,6 @@ export default function Admin() {
               - create/rename/deactivate/delete users, manage per-team editors
             </li>
           )}
-          <li>
-            <Link to="/runner" className="text-thanos-arc hover:underline">
-              Runner
-            </Link>{" "}
-            - register/run/schedule automation scripts from Git repositories
-          </li>
           <li>
             <Link to="/calendar/config" className="text-thanos-arc hover:underline">
               Calendar Config

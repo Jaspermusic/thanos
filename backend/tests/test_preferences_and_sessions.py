@@ -1,6 +1,5 @@
-"""Coverage for the account-level settings store, session revocation and
-the authenticated log-stream WebSocket - the three pieces of this release
-that change what a *returning* user experiences, and so the three most
+"""Coverage for the account-level settings store and session revocation -
+the pieces that change what a *returning* user experiences, and so the most
 important not to regress silently.
 """
 
@@ -123,23 +122,3 @@ async def test_duplicate_usernames_are_rejected_case_insensitively(client: Async
     again = await client.post("/api/auth/users", json={"username": "dupe", "password": "pass12345"}, headers=headers)
     assert again.status_code == 409
     assert "exist" in again.json()["detail"].lower()
-
-
-async def test_run_log_websocket_requires_a_valid_token(client: AsyncClient, admin_token: str):
-    """The log stream replays script output, which routinely contains host
-    names, resource ids and error detail - it must not be readable without
-    authenticating, and an operator role is required just like running a
-    script is."""
-    from starlette.testclient import TestClient
-    from starlette.websockets import WebSocketDisconnect
-
-    from app.main import app
-
-    with TestClient(app) as sync_client:
-        with pytest.raises(WebSocketDisconnect):
-            with sync_client.websocket_connect("/api/scripts/runs/does-not-matter/stream") as ws:
-                ws.receive_text()
-
-        with pytest.raises(WebSocketDisconnect):
-            with sync_client.websocket_connect("/api/scripts/runs/does-not-matter/stream?token=nonsense") as ws:
-                ws.receive_text()

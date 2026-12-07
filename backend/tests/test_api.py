@@ -453,15 +453,22 @@ async def test_recurring_create_auto_slug_collision_and_occurrence_cr_override(
     assert entry["cr_number"] == "CR-4242"
 
 
-async def test_scripts_registry_endpoints_are_gone(client: AsyncClient, admin_token: str):
-    """The old Script Registry was decommissioned in favour of Runner
-    (test_git_runner.py covers script registration/execution now); only
-    the shared run-log websocket survives at this router's prefix."""
+async def test_runner_and_script_endpoints_are_gone(client: AsyncClient, admin_token: str):
+    """The Runner (git-backed scripts) and the older Script Registry were
+    removed entirely; none of their endpoints may still answer."""
     headers = {"Authorization": f"Bearer {admin_token}"}
-    resp = await client.post("/api/scripts", json={"name": "x", "path": "/bin/true"}, headers=headers)
-    assert resp.status_code in (404, 405), resp.text
-    resp = await client.post("/api/scripts/run", json={"script_name": "x", "params": {}}, headers=headers)
-    assert resp.status_code in (404, 405), resp.text
+    for method, path in (
+        ("get", "/api/git/repos"),
+        ("get", "/api/git/scripts"),
+        ("get", "/api/git/secrets"),
+        ("get", "/api/git/credentials"),
+        ("get", "/api/git/runs/1"),
+        ("post", "/api/scripts"),
+        ("post", "/api/scripts/run"),
+        ("get", "/api/admin/runner/overview"),
+    ):
+        resp = await client.request(method.upper(), path, json={} if method == "post" else None, headers=headers)
+        assert resp.status_code in (404, 405), f"{method} {path} -> {resp.status_code}"
 
 
 async def test_audit_log_records_actions(client: AsyncClient, admin_token: str, team_id: int):

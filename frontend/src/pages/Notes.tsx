@@ -6,6 +6,7 @@ import { useCreateNote, useDeleteNote, useNotes, useReorderNotes, useUpdateNote 
 import { useTeams } from "../api/hooks";
 import NotesHelp from "../components/NotesHelp";
 import { parseServerDate } from "../utils/serverDate";
+import { LAST_NOTE_KEY, readLastSelectionId, writeLastSelection } from "../utils/lastSelection";
 import { useFeature } from "../hooks/useDeploymentConfig";
 import { useDragSort, type DragSortResult } from "../hooks/useDragSort";
 import {
@@ -59,7 +60,7 @@ export default function Notes() {
   const updateNote = useUpdateNote();
   const deleteNote = useDeleteNote();
 
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(() => readLastSelectionId(LAST_NOTE_KEY));
   const [draft, setDraft] = useState<Draft>({ title: "", content: "" });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Tracks the most recent not-yet-committed edit (id + payload) so it can
@@ -173,11 +174,18 @@ export default function Notes() {
   // Pick a note automatically once the list loads, and keep the draft in
   // sync whenever the user switches notes (but not on every server refetch
   // while they're mid-typing - see the sync effect below).
+  // A remembered note that no longer exists (deleted, or another account
+  // on this browser) falls back to the first one - but only on the full,
+  // unfiltered list, since a search legitimately hides the open note.
   useEffect(() => {
-    if (selectedId === null && notes.length > 0) {
-      setSelectedId(notes[0].id);
-    }
-  }, [notes, selectedId]);
+    if (isLoading || notes.length === 0) return;
+    const missing = selectedId !== null && !search.trim() && !notes.some((n) => n.id === selectedId);
+    if (selectedId === null || missing) setSelectedId(notes[0].id);
+  }, [isLoading, notes, search, selectedId]);
+
+  useEffect(() => {
+    if (selectedId !== null) writeLastSelection(LAST_NOTE_KEY, selectedId);
+  }, [selectedId]);
 
   useEffect(() => {
     flushPendingSave();

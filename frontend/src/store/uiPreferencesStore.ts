@@ -4,19 +4,7 @@ import { persist } from "zustand/middleware";
 export type Density = "comfortable" | "compact";
 export type ClockFormat = "24h" | "12h";
 export type CalendarDefaultView = "dayGridMonth" | "timeGridWeek" | "listMonth";
-// "/scripts" is kept in the union - the Scripts page is gone, but anyone
-// who picked it before it was removed still has it in localStorage, and
-// the route redirects to /runner. It is deliberately absent from the
-// options below so it cannot be chosen again.
-export type LandingPage =
-  | "/"
-  | "/calendar"
-  | "/freezes"
-  | "/recurring"
-  | "/todo"
-  | "/notes"
-  | "/scripts"
-  | "/runner";
+export type LandingPage = "/" | "/calendar" | "/freezes" | "/recurring" | "/todo" | "/notes";
 export const LANDING_PAGE_OPTIONS: { value: LandingPage; label: string }[] = [
   { value: "/", label: "Dashboard" },
   { value: "/calendar", label: "Calendar" },
@@ -24,8 +12,15 @@ export const LANDING_PAGE_OPTIONS: { value: LandingPage; label: string }[] = [
   { value: "/recurring", label: "Release Trains" },
   { value: "/todo", label: "To-Do" },
   { value: "/notes", label: "Notes" },
-  { value: "/runner", label: "Runner" },
 ];
+
+/** Whether `value` is a landing page that still exists. Pages that were
+ * removed (Scripts, Repo Scripts, Runner) can linger in localStorage or in
+ * server-synced preferences from before their removal; those fall back to
+ * the Dashboard rather than bouncing through a redirect. */
+export function isLandingPage(value: unknown): value is LandingPage {
+  return LANDING_PAGE_OPTIONS.some((option) => option.value === value);
+}
 
 export const CALENDAR_VIEW_OPTIONS: { value: CalendarDefaultView; label: string }[] = [
   { value: "dayGridMonth", label: "Month" },
@@ -66,7 +61,17 @@ export const useUiPreferencesStore = create<UiPreferencesState>()(
       setLandingPage: (landingPage) => set({ landingPage }),
       setDefaultTeamId: (defaultTeamId) => set({ defaultTeamId }),
     }),
-    { name: "thanos-ui-preferences" }
+    {
+      name: "thanos-ui-preferences",
+      merge: (persisted, current) => {
+        const stored = (persisted ?? {}) as Partial<UiPreferencesState>;
+        return {
+          ...current,
+          ...stored,
+          landingPage: isLandingPage(stored.landingPage) ? stored.landingPage : current.landingPage,
+        };
+      },
+    }
   )
 );
 

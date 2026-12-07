@@ -79,7 +79,9 @@ def _to_out(rt: RecurringTask) -> RecurringTaskOut:
         script_params=rt.script_params or {},
         end_date=rt.end_date,
         rules=[
-            RecurrenceRuleOut(id=r.id, effective_from=r.effective_from, interval_weeks=r.interval_weeks)
+            RecurrenceRuleOut(
+                id=r.id, effective_from=r.effective_from, interval_weeks=r.interval_weeks, start_number=r.start_number
+            )
             for r in sorted(rt.rules, key=lambda r: r.effective_from)
         ],
     )
@@ -195,7 +197,10 @@ async def add_rule(
     await db.flush()
     db.add(
         RecurrenceRule(
-            recurring_task_id=rt.id, effective_from=payload.effective_from, interval_weeks=payload.interval_weeks
+            recurring_task_id=rt.id,
+            effective_from=payload.effective_from,
+            interval_weeks=payload.interval_weeks,
+            start_number=payload.start_number,
         )
     )
     await db.commit()
@@ -206,7 +211,11 @@ async def add_rule(
         actor=user.username,
         action="recurring.add_rule",
         target=key,
-        detail={"effective_from": str(payload.effective_from), "interval_weeks": payload.interval_weeks},
+        detail={
+            "effective_from": str(payload.effective_from),
+            "interval_weeks": payload.interval_weeks,
+            "start_number": payload.start_number,
+        },
     )
     return _to_out(rt)
 

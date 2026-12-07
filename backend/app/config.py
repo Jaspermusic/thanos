@@ -57,11 +57,9 @@ class Settings(BaseSettings):
     seed_admin_username: str = "admin"
     seed_admin_password: str = "changeme123"
 
-    # --- Script execution ---
-    scripts_dir: Path = BASE_DIR / "scripts"
+    # --- Data directories ---
     logs_dir: Path = DATA_DIR / "logs"
     quarantine_dir: Path = DATA_DIR / "quarantine"
-    script_timeout_seconds: int = 600
 
     # --- Structured application log rotation ---
     # The backend writes its own structured JSON log (the per-request lines
@@ -69,8 +67,7 @@ class Settings(BaseSettings):
     # `app.log` that run.sh captures stdout into. Two independent writers
     # on the same file would break rotation (see run.sh's O_APPEND fd vs.
     # RotatingFileHandler's rename-and-recreate cycle), so the filenames
-    # must differ. cleanup_old_logs already excludes this name pattern from
-    # its *.log sweep (`_is_run_log` only matches `_{unix_ts}.log`).
+    # must differ.
     log_file: str = "thanos.log"
     log_max_bytes: int = 20 * 1024 * 1024  # 20 MB per file
     log_backup_count: int = 5  # keep 5 rotated copies (~100 MB ceiling)
@@ -81,21 +78,6 @@ class Settings(BaseSettings):
     # the uvicorn startup banner and unhandled tracebacks (low-volume,
     # effectively bounded), and `./run.sh logs` keeps working.
     log_console: bool = True
-    # Ceiling on simultaneously running scripts. Each run is a real
-    # subprocess (often spawning gcloud/kubectl children of its own), so
-    # without a limit a stuck schedule or an impatient double-click can
-    # spawn processes until the box runs out of memory or PIDs and takes
-    # the whole app down with it. Extra runs queue and start as slots free
-    # up rather than being refused.
-    script_max_concurrent_runs: int = 5
-    # Hard caps on how much output one run may accumulate in memory, in the
-    # database, and in the replay backlog. A script that accidentally cats
-    # a binary or tails a busy log can otherwise produce gigabytes inside
-    # the timeout window. Output past the cap is dropped with a clear
-    # marker - the process keeps running, and its exit status is still
-    # recorded truthfully.
-    script_max_output_lines: int = 20_000
-    script_max_output_chars: int = 2_000_000
 
     # --- Frontend static serving (native/no-Docker mode) ---
     # When this directory exists (i.e. `npm run build` has been run - see
@@ -164,56 +146,6 @@ class Settings(BaseSettings):
     # them. A year keeps plenty of history for compliance reviews while
     # preventing the fastest-growing table from ballooning unboundedly.
     audit_retention_days: int = 365
-    # execution_logs stores full script stdout/stderr in a TEXT column. 90
-    # days is long enough to debug any recent run; older output is almost
-    # never consulted and can grow to gigabytes on active installs.
-    execution_log_retention_days: int = 90
-
-    # --- Git repo script runner sandbox ---
-    # Every repo-backed run happens in a throwaway directory under a scrubbed
-    # environment with POSIX rlimits applied. These are the guard rails: a
-    # runaway script hits them instead of taking down the whole box. All of
-    # them can be raised per-install via THANOS_* env vars if a legitimate
-    # workload needs more headroom.
-    #
-    # CPU seconds (RLIMIT_CPU). Wall-clock timeouts are enforced separately;
-    # this caps busy-loops that never block on I/O.
-    repo_run_cpu_seconds: int = 300
-    # Address-space cap (RLIMIT_AS) in MB. 0 disables. Note this limits virtual
-    # memory, so runtimes that reserve large arenas up front (JVM, some Go
-    # builds) may need this raised even when their real usage is modest.
-    repo_run_memory_mb: int = 2048
-    # Max processes/threads (RLIMIT_NPROC), the fork-bomb guard. 0 disables.
-    repo_run_max_processes: int = 256
-    # Max size of any single file the run may create (RLIMIT_FSIZE) in MB, so a
-    # runaway log cannot fill the disk. 0 disables.
-    repo_run_max_file_mb: int = 512
-    # Wall-clock budget for `git clone` alone, kept separate from the script
-    # timeout so a slow/hanging remote fails fast with a clear message.
-    repo_clone_timeout_seconds: int = 180
-    # Hard cap on the size of a cloned working tree. Checked after clone so a
-    # mistakenly-registered monorepo cannot exhaust the disk.
-    repo_max_clone_mb: int = 512
-    # Runner run logs are far chattier than the handful of blessed built-in
-    # scripts - a team on a 15-minute cron produces ~2700 rows a month, each
-    # holding full stdout. Kept deliberately separate from
-    # execution_log_retention_days so tightening the noisy source does not
-    # silently shorten the operational history everyone relies on.
-    repo_run_log_retention_days: int = 7
-    # Ceiling on how many secrets one user may store. Not a security control -
-    # it stops a runaway client from turning the secrets table into a blob
-    # store, and keeps the injected environment a sane size.
-    user_secret_max_per_user: int = 100
-    # Longest a single secret value may be. Generous enough for a PEM private
-    # key, small enough that it cannot be abused as file storage.
-    user_secret_max_value_bytes: int = 16 * 1024
-
-    # --- Run artifacts ---
-    # Scripts may drop files into $THANOS_ARTIFACTS_DIR for download after
-    # the run. These caps prevent a script from abusing the feature as bulk
-    # storage or from exfiltrating huge amounts of data.
-    repo_run_artifact_max_total_mb: int = 50
-    repo_run_artifact_max_files: int = 50
 
 
 settings = Settings()

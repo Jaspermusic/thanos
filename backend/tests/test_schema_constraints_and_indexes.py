@@ -118,8 +118,6 @@ async def test_migrate_missing_indexes_creates_all_expected(client):
     from app import database as db_module
 
     expected_indexes = [
-        "ix_script_params_script_id",
-        "ix_execution_logs_task_ref",
         "ix_todo_items_folder_id",
         "ix_recurrence_rules_recurring_task_id",
         "ix_occurrence_overrides_recurring_task_id",
@@ -128,9 +126,6 @@ async def test_migrate_missing_indexes_creates_all_expected(client):
         "ix_audit_log_target",
         "ix_releases_app_id",
         "ix_tasks_release_id",
-        "ix_execution_logs_script_id",
-        "ix_execution_logs_script_name",
-        "ix_execution_logs_started_at",
         "ix_notes_team_id",
         "ix_notes_user_id",
         "ix_todo_folders_user_id",
@@ -188,15 +183,29 @@ async def test_generic_index_reconciliation_catches_new_index_true_columns(clien
 
     # These are created by the generic loop (naming convention: ix_<table>_<col>)
     generic_expected = [
-        "ix_git_credentials_user_id",
-        "ix_git_credentials_host",
-        "ix_git_repos_user_id",
-        "ix_git_repos_team_id",
-        "ix_repo_scripts_repo_id",
-        "ix_repo_scripts_user_id",
-        "ix_repo_scripts_team_id",
         "ix_team_memberships_team_id",
         "ix_team_memberships_user_id",
     ]
     missing = [ix for ix in generic_expected if ix not in actual_indexes]
     assert not missing, f"Generic index reconciliation missed: {missing}"
+
+
+async def test_init_db_leaves_retired_runner_tables_untouched(client):
+    """The Runner was removed from the code but its tables are kept on
+    existing installs as-is. Re-running startup migrations against a
+    database that still has them must neither fail nor touch their rows."""
+    from app import database as db_module
+
+    async with db_module.engine.begin() as conn:
+        await conn.execute(text("CREATE TABLE IF NOT EXISTS execution_logs (id INTEGER PRIMARY KEY, output TEXT)"))
+        await conn.execute(text("CREATE TABLE IF NOT EXISTS repo_scripts (id INTEGER PRIMARY KEY, name VARCHAR(64))"))
+        await conn.execute(text("INSERT INTO execution_logs (output) VALUES ('old run')"))
+        await conn.execute(text("INSERT INTO repo_scripts (name) VALUES ('deploy.sh')"))
+
+    await db_module.init_db()
+
+    async with db_module.engine.connect() as conn:
+        assert (await conn.execute(text("SELECT output FROM execution_logs"))).scalars().all() == ["old run"]
+        assert (await conn.execute(text("SELECT name FROM repo_scripts"))).scalars().all() == ["deploy.sh"]
+        columns = {row[1] for row in (await conn.execute(text('PRAGMA table_info("execution_logs")'))).fetchall()}
+    assert columns == {"id", "output"}

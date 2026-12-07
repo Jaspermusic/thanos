@@ -15,7 +15,6 @@ import {
   useTeams,
   useUpdateRecurring,
 } from "../api/hooks";
-import { useRepoScripts } from "../api/gitHooks";
 import EnvChip from "../components/EnvChip";
 import { orderedEnvironmentOptions, resolveEnvironmentTag } from "../utils/environmentTags";
 import type { RecurringTask } from "../types";
@@ -130,6 +129,7 @@ function RuleChips({ train, canEdit }: { train: RecurringTask; canEdit: boolean 
       {train.rules.map((rule) => (
         <span key={rule.id ?? rule.effective_from} className="flex items-center gap-1.5 rounded bg-thanos-panel-light px-2 py-1 text-[11px] text-thanos-text-dim">
           from {rule.effective_from}: every {rule.interval_weeks}w
+          {rule.start_number != null && <span className="text-thanos-gold">· restart at {String(rule.start_number).padStart(2, "0")}</span>}
           {canDelete && rule.id !== undefined && (
             <button
               type="button"
@@ -156,13 +156,11 @@ function TrainEditForm({
   onDone: () => void;
 }) {
   const updateTrain = useUpdateRecurring();
-  const { data: scripts = [] } = useRepoScripts();
   const options = orderedEnvironmentOptions(environmentTags, train.environment);
   const [form, setForm] = useState({
     title_template: train.title_template,
     start_number: train.start_number,
     environment: train.environment,
-    script_ref: train.script_ref,
     end_date: train.end_date ?? "",
   });
 
@@ -183,7 +181,6 @@ function TrainEditForm({
           title_template: form.title_template.trim(),
           start_number: Number(form.start_number),
           environment: form.environment,
-          script_ref: form.script_ref,
           end_date: form.end_date || null,
         },
       });
@@ -207,16 +204,6 @@ function TrainEditForm({
           {options.map((tag) => (
             <option key={tag.name} value={tag.name}>
               {tag.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Script">
-        <select value={form.script_ref} onChange={(e) => set("script_ref", e.target.value)} className="thanos-input">
-          <option value="">— none —</option>
-          {scripts.map((script) => (
-            <option key={script.id} value={String(script.id)}>
-              {script.name} ({script.repo_name})
             </option>
           ))}
         </select>
@@ -334,7 +321,7 @@ function TrainDetail({ recurringKey, canEdit }: { recurringKey: string; canEdit:
   // membership - team editors can manage cadence/occurrences but can't
   // permanently remove the train itself.
   const canDeleteTrain = hasRole(role, "admin");
-  const [newRule, setNewRule] = useState({ effective_from: today, interval_weeks: 2 });
+  const [newRule, setNewRule] = useState({ effective_from: today, interval_weeks: 2, start_number: "" });
   const [editingOccurrence, setEditingOccurrence] = useState<string | null>(null);
   const [occurrenceForm, setOccurrenceForm] = useState({ title: "", occurrence_date: "" });
 
@@ -342,8 +329,13 @@ function TrainDetail({ recurringKey, canEdit }: { recurringKey: string; canEdit:
     e.preventDefault();
     if (!canEdit) return;
     try {
-      await addRule.mutateAsync({ key: recurringKey, ...newRule });
-      toast.success("Cadence updated — history preserved, numbering continues sequentially");
+      const startNumber = newRule.start_number.trim() === "" ? null : Number(newRule.start_number);
+      await addRule.mutateAsync({ key: recurringKey, ...newRule, start_number: startNumber });
+      toast.success(
+        startNumber === null
+          ? "Cadence updated — history preserved, numbering continues sequentially"
+          : `Cadence updated — numbering restarts at ${startNumber} from ${newRule.effective_from}`,
+      );
     } catch {
       toast.error("Failed to add rule");
     }
@@ -408,6 +400,16 @@ function TrainDetail({ recurringKey, canEdit }: { recurringKey: string; canEdit:
               value={newRule.interval_weeks}
               onChange={(e) => setNewRule((r) => ({ ...r, interval_weeks: Number(e.target.value) }))}
               className="thanos-input w-24"
+            />
+          </Field>
+          <Field label="Restart number at (optional)">
+            <input
+              type="number"
+              min={0}
+              placeholder="keep counting"
+              value={newRule.start_number}
+              onChange={(e) => setNewRule((r) => ({ ...r, start_number: e.target.value }))}
+              className="thanos-input w-32"
             />
           </Field>
           <button type="submit" className="thanos-btn thanos-btn-sm">

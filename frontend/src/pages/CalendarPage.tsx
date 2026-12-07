@@ -22,13 +22,10 @@ import {
   useTeams,
   useUpdateTask,
 } from "../api/hooks";
-import { useRepoScripts } from "../api/gitHooks";
 import type { CalendarEntry, EnvironmentTag, FreezeWindow } from "../types";
-import type { RepoScriptOut } from "../types/git";
 import EnvChip from "../components/EnvChip";
 import ModalShell from "../components/ModalShell";
 import FreezeChip from "../components/FreezeChip";
-import ScriptRunPanel from "../components/ScriptRunPanel";
 import { environmentEventStyle, mergeEnvironmentTags, orderedEnvironmentOptions, resolveEnvironmentTag } from "../utils/environmentTags";
 import { getErrorMessage } from "../utils/errorMessage";
 import { buildFreezeDayMap, freezesOnDay } from "../utils/freezeDays";
@@ -77,7 +74,6 @@ export default function CalendarPage() {
     fromZonedTime(`${range.start}T00:00:00`, zone).toISOString(),
     fromZonedTime(`${range.end}T00:00:00`, zone).toISOString()
   );
-  const { data: scripts = [] } = useRepoScripts();
   const updateTask = useUpdateTask();
   const setOverride = useSetOverride();
 
@@ -321,7 +317,6 @@ export default function CalendarPage() {
       {selectedEntry && (
         <EntryModal
           entry={selectedEntry}
-          scripts={scripts}
           freezes={freezes}
           zone={zone}
           environmentTags={environmentOptions}
@@ -334,7 +329,6 @@ export default function CalendarPage() {
       {creatingDate && (teamsEnabled ? selectedTeamId != null : true) && (
         <CreateTaskModal
           dueDate={creatingDate}
-          scripts={scripts}
           environmentTags={environmentOptions}
           teamId={teamsEnabled ? selectedTeamId : null}
           onClose={() => setCreatingDate(null)}
@@ -414,7 +408,6 @@ function FreezeDetailModal({ dateStr, freezes, zone, onClose }: { dateStr: strin
 
 function EntryModal({
   entry,
-  scripts,
   freezes,
   zone,
   environmentTags,
@@ -423,7 +416,6 @@ function EntryModal({
   onClose,
 }: {
   entry: CalendarEntry;
-  scripts: RepoScriptOut[];
   freezes: FreezeWindow[];
   zone: string;
   environmentTags: EnvironmentTag[];
@@ -431,7 +423,6 @@ function EntryModal({
   canEdit: boolean;
   onClose: () => void;
 }) {
-  const script = scripts.find((item) => String(item.id) === entry.script_ref);
   const updateTask = useUpdateTask();
   const reorderDay = useReorderCalendarDay();
   const deleteTask = useDeleteTask();
@@ -689,8 +680,6 @@ function EntryModal({
             </button>
           </div>
         )}
-
-        {script && <ScriptRunPanel script={script} taskRef={entry.ref} />}
       </>
     </ModalShell>
   );
@@ -698,13 +687,11 @@ function EntryModal({
 
 function CreateTaskModal({
   dueDate,
-  scripts,
   environmentTags,
   teamId,
   onClose,
 }: {
   dueDate: string;
-  scripts: RepoScriptOut[];
   environmentTags: EnvironmentTag[];
   teamId: number | null;
   onClose: () => void;
@@ -714,7 +701,6 @@ function CreateTaskModal({
     title: "",
     cr_number: "",
     due_date: dueDate,
-    script_ref: "",
     environment: environmentTags[0]?.name ?? "prod",
     notes: "",
   });
@@ -733,7 +719,6 @@ function CreateTaskModal({
         cr_number: form.cr_number,
         due_date: form.due_date,
         environment: form.environment,
-        script_ref: form.script_ref,
         notes: form.notes,
       });
       toast.success("Task created");
@@ -787,17 +772,6 @@ function CreateTaskModal({
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
             />
-          </label>
-          <label className="block text-xs text-thanos-text-dim">
-            Attach script (optional)
-            <select className="thanos-input mt-1" value={form.script_ref} onChange={(e) => setForm((f) => ({ ...f, script_ref: e.target.value }))}>
-              <option value="">— none —</option>
-              {scripts.map((script) => (
-                <option key={script.id} value={String(script.id)}>
-                  {script.name} ({script.repo_name})
-                </option>
-              ))}
-            </select>
           </label>
         </div>
         <div className="mt-4 flex justify-end gap-2">

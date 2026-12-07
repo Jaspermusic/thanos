@@ -2,7 +2,7 @@
 
 Verifies that multi-user/team features are correctly refused with 404 in
 local mode, while core single-user functionality (login, self password
-change, personal notes, personal secrets) remains fully operational.
+change, personal notes) remains fully operational.
 
 The mode switch works because `app.features.current_mode()` reads
 `settings.mode` at call time (not import time), so monkeypatching the
@@ -209,40 +209,3 @@ async def test_team_sharing_note_works_in_server_mode(client: AsyncClient, admin
         headers=_auth(admin_token),
     )
     assert resp.status_code == 201
-
-
-# ---------------------------------------------------------------------------
-# Git secrets – personal secrets work, team sharing refused
-# ---------------------------------------------------------------------------
-
-
-async def test_personal_secret_works_in_local_mode(client: AsyncClient, admin_token: str, monkeypatch):
-    """Personal runner secrets are core local functionality."""
-    monkeypatch.setattr(settings, "mode", "local")
-    headers = _auth(admin_token)
-
-    create = await client.post(
-        "/api/git/secrets",
-        json={"name": "MY_TOKEN", "value": "supersecret123", "description": "a test secret"},
-        headers=headers,
-    )
-    assert create.status_code == 201, create.text
-
-    listed = await client.get("/api/git/secrets", headers=headers)
-    assert listed.status_code == 200
-    assert any(s["name"] == "MY_TOKEN" for s in listed.json())
-
-
-async def test_team_sharing_secret_404_in_local_mode(client: AsyncClient, admin_token: str, team_id: int, monkeypatch):
-    monkeypatch.setattr(settings, "mode", "local")
-    resp = await client.post(
-        "/api/git/secrets",
-        json={
-            "name": "TEAM_TOKEN",
-            "value": "supersecret123",
-            "description": "shared secret",
-            "team_id": team_id,
-        },
-        headers=_auth(admin_token),
-    )
-    assert resp.status_code == 404

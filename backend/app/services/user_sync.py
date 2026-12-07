@@ -413,6 +413,7 @@ async def build_archive(db: AsyncSession, user: User) -> dict:
                 "recurring_task_id": r.recurring_task_id,
                 "effective_from": _day(r.effective_from),
                 "interval_weeks": r.interval_weeks,
+                "start_number": r.start_number,
             }
             for r in rules
         ],
@@ -735,6 +736,7 @@ async def _merge_team_data(db: AsyncSession, user: User, payload: dict, counts: 
                     recurring_task_id=train_id,
                     effective_from=effective,
                     interval_weeks=row.get("interval_weeks") or 2,
+                    start_number=row.get("start_number"),
                 )
             )
             counts.recurrence_rules += 1
